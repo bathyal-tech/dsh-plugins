@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "title": "Warp Subscription",
+    "description": "Warp (warp.dev) plan tier, AI request and credit windows, and optional Oz model provider."
+  },
+  "client": {
+    "loading": "Reading Warp usage…",
+    "unavailableTitle": "Warp usage unavailable",
+    "unavailableBody": "Sign in to the Warp app or the Warp Agent CLI once; this panel reads the credentials that install already stores.",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "panelTitle": "Warp subscription",
+    "stale": "stale",
+    "resets": "Resets {date}{cadence} · in {countdown}",
+    "nextRefresh": "Next refresh",
+    "aiCredits": "AI credits",
+    "billing": "Billing",
+    "ozProvider": "Oz model provider",
+    "ozOn": "On · {route}",
+    "ozConfigured": "Configured, not registered",
+    "ozOff": "Off",
+    "readAt": "Read {time}",
+    "pillLoading": "Warp …",
+    "pillUnlimited": "unlimited",
+    "settingsLabel": "Warp Subscription",
+    "pillLabel": "Warp Usage",
+    "creditsAvailable": "Available{source}",
+    "creditsSource": " · {source}",
+    "delinquency": "{reason}"
+  }
+}

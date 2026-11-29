@@ -1,0 +1,41 @@
+{
+  "name": "@local/fireworks-auto-review",
+  "description": "Per-tool authorization review for the Auto permission preset, powered by Fireworks System One calibrated probabilities (Muse Glimmer recipe)",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "icon": "./icon.svg",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings-general"
+      ],
+      "external": [
+        "react",
+        "react/jsx-runtime"
+      ]
+    }
+  }
+}

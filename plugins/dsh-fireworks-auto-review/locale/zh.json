@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Fireworks 自动审查",
+    "description": "增加 Auto review 访问模式：每次工具调用前，由 Fireworks System One 模型对允许/拒绝概率进行校准评分，低风险且高置信度的调用立即执行，其余交由你确认。"
+  }
+}

@@ -1,0 +1,12 @@
+# Mount the Warp subscription panel as a bundle row.
+#
+# The host half registers /api/dsh-warp/* (plan and credit usage) and, when
+# `provider` is enabled, the `warp-oz` LLM route. The client half registers a
+# "Warp Subscription" settings page plus a composer pill, bound to this row.
+- insert:
+    - id: warp-dev-subscription
+      name: 'dsh-warp-dev-subscription'
+      config:
+        # Agent-run bridge. Enabled per user request: every completion creates a
+        # real Warp/Oz cloud run and spends Warp credits.
+        provider: true

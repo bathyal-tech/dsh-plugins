@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "title": "Warp 订阅",
+    "description": "Warp（warp.dev）的计划层级、AI 请求和信用窗口以及可选的 Oz 模型提供者。"
+  },
+  "client": {
+    "loading": "正在读取 Warp 用量…",
+    "unavailableTitle": "Warp 用量不可用",
+    "unavailableBody": "请登录 Warp 应用或 Warp Agent CLI 一次；此面板读取安装时已存储的凭据。",
+    "retry": "重试",
+    "refresh": "刷新",
+    "panelTitle": "Warp 订阅",
+    "stale": "过时",
+    "resets": "{date}{cadence} · {countdown} 到期",
+    "nextRefresh": "下次刷新",
+    "aiCredits": "AI 信用",
+    "billing": "计费",
+    "ozProvider": "Oz 模型提供者",
+    "ozOn": "已开启 · {route}",
+    "ozConfigured": "已配置但未注册",
+    "ozOff": "已关闭",
+    "readAt": "读取时间 {time}",
+    "pillLoading": "Warp…",
+    "pillUnlimited": "无限",
+    "settingsLabel": "Warp 订阅",
+    "pillLabel": "Warp 用量",
+    "creditsAvailable": "可用{source}",
+    "creditsSource": " · {source}",
+    "delinquency": "{reason}"
+  }
+}

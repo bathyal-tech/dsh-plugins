@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Diffs review",
+    "description": "Renders the changes-review side panel with @pierre/diffs: file tabs, syntax-highlighted split hunks, and light/dark theming."
+  }
+}
