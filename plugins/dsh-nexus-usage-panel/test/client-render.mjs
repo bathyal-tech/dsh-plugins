@@ -1,0 +1,566 @@
+// Client render test: evaluate the bundle with stubbed window/require, drive
+// apply() through a fake slots ledger, and render the registered component
+// with a fake fetch. Walks the element tree and asserts the dashboard text.
+// This catches render-time ReferenceErrors (e.g. misnamed JSX runtime) that a
+// syntax check cannot.
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { join, dirname } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = await readFile(join(here, "..", "lib", "client.js"), "utf8")
+
+// ---- stubs ----------------------------------------------------------------
+
+const USAGE = {
+  ok: true,
+  checkedAt: "2026-11-04T00:00:00Z",
+  identity: { accountId: "acct", email: "brady@example.com", displayName: "Brady", userName: "accounts/acct/users/u1" },
+  identityError: null,
+  plan: { tier: "pro", state: "ACTIVE", periodStart: "2026-11-03T00:00:00Z", periodEnd: "2026-12-03T00:00:00Z" },
+  planError: null,
+  seat: {
+    monthly: { usedPercent: 2.57, startTime: "2026-11-03T00:00:00Z", endTime: "2026-12-03T00:00:00Z" },
+    session: { usedPercent: 12.86, startTime: "2026-11-04T00:17:52Z", endTime: "2026-11-04T05:17:52Z" },
+  },
+  seatError: null,
+  breakdown: {
+    currency: "USD", total: 1.5, completeness: "COMPLETE",
+    models: [{ model: "accounts/fireworks/models/glm-5p3", total: 1 }, { model: "accounts/fireworks/models/kimi-k2p5", total: 0.5 }],
+    days: [],
+  },
+  savings: { status: "ready", baselineLabel: "Claude Opus 5.5", month: { saved: 6.64, savedFraction: 0.67, cacheHitFraction: 0.95, currency: "USD" }, spend: { currency: "USD", total: 11.75, days: [{ date: "2026-11-03", total: 4.25 }, { date: "2026-11-04", total: 7.5 }] } },
+}
+
+const CONFIG = { ok: true, spendStyle: "grid" }
+const configPosts = []
+globalThis.fetch = async (url, init) => {
+  const target = String(url)
+  if (target.includes("/api/dsh-nexus-usage/config")) {
+    assert.ok(!init?.method || init.method === "POST", `unexpected config method ${init?.method}`)
+    if (init?.method === "POST") {
+      const body = JSON.parse(init.body)
+      assert.ok(Object.keys(body).length === 1, "config POST carries one setting")
+      assert.ok(body.spendStyle !== undefined || body.pill !== undefined, "known config fields only")
+      configPosts.push(body)
+      return { json: async () => ({ ok: true, ...body }) }
+    }
+    return { json: async () => CONFIG }
+  }
+  assert.ok(target.includes("/api/dsh-nexus-usage/usage"), `unexpected fetch ${target}`)
+  return { json: async () => USAGE }
+}
+globalThis.setInterval = () => 0
+globalThis.clearInterval = () => {}
+
+let rerender = null
+let stateSlots = []
+let refSlots = []
+let stateCursor = 0
+let effectRan = false
+
+/** Remount the fake component tree with optional slot-0 state. */
+const resetHooks = (first) => {
+  stateSlots = first === undefined ? [] : [first]
+  refSlots = []
+  stateCursor = 0
+}
+
+/** Slot-indexed hook fakes: one component instance per render pass, so a
+  * component may call useState/useRef several times in a stable order, and
+  * refs persist across re-renders like React's. */
+const fakeReact = {
+  useState(init) {
+    const index = stateCursor++
+    if (!(index in stateSlots)) stateSlots[index] = typeof init === "function" ? init() : init
+    return [stateSlots[index], (v) => { stateSlots[index] = typeof v === "function" ? v(stateSlots[index]) : v; rerender?.() }]
+  },
+  useEffect(fn) {
+    if (!effectRan) { effectRan = true; fn() }
+  },
+  useRef(init) {
+    const index = stateCursor++
+    if (!(index in refSlots)) refSlots[index] = { current: init }
+    return refSlots[index]
+  },
+}
+
+const fakeJsx = { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
+
+const fakeRequire = (name) => {
+  if (name === "react") return fakeReact
+  if (name === "react/jsx-runtime") return fakeJsx
+  throw new Error(`unexpected require: ${name}`)
+}
+
+// ---- evaluate the bundle ---------------------------------------------------
+
+let captured = null
+const window = { __ModuleLoader__: { load: (entry) => { captured = entry } } }
+new Function("window", source)(window)
+assert.ok(captured, "bundle registered with the ModuleLoader")
+assert.equal(captured.id, "dsh-nexus-usage-panel")
+
+const mod = captured.factory(fakeRequire)
+assert.equal(typeof mod.apply, "function")
+assert.deepEqual(mod.inject, ["slots"])
+
+// ---- drive apply() through a fake slots ledger -----------------------------
+
+let Component = null
+let PillComponent = null
+let pillInject = null
+// Minimal model-directory store: the pill derives the selected provider from
+// it and stays hidden for non-Nexus routes.
+const makeModelStore = (provider) => {
+  let snapshot = { status: "ready", current: provider ? { provider, model: "auto" } : null, groups: [], failures: [], pending: null }
+  const listeners = new Set()
+  return {
+    getStore: () => ({
+      getSnapshot: () => snapshot,
+      subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+    }),
+    setProvider(next) {
+      snapshot = { ...snapshot, current: next ? { provider: next, model: "auto" } : null }
+      for (const fn of listeners) fn()
+    },
+  }
+}
+const modelStores = new Map()
+const ctx = {
+  inject(services, fn) {
+    assert.deepEqual(services, ["modelDirectories"], "the pill depends on the model directory")
+    fn({
+      slots: ctx.slots,
+      modelDirectories: {
+        directoryFor(sessionId) {
+          if (!modelStores.has(sessionId)) modelStores.set(sessionId, makeModelStore("fireworks"))
+          return { store: modelStores.get(sessionId).getStore() }
+        },
+      },
+    })
+  },
+  slots: {
+    inject(name, fn) {
+      assert.ok(name === "settings.section" || name === "conversation.composer.dock",
+        `unexpected slot injection ${name}`)
+      fn()
+    },
+    register(props, component) {
+      assert.equal(props.id, "dsh-nexus-usage-panel", "registrations carry the plugin id")
+      if (props.name === "settings.section") {
+        assert.equal(props.order, 40, "settings card keeps its pinned order")
+        Component = component
+      } else if (props.name === "conversation.composer.dock") {
+        assert.equal(typeof props.order, "number", "pill registers with an order")
+        assert.equal(typeof props.inject, "function", "the pill resolves the session model directory")
+        pillInject = props.inject("session-1")
+        PillComponent = component
+      } else {
+        assert.fail(`unexpected slot registration ${props.name}`)
+      }
+    },
+  },
+}
+mod.apply(ctx)
+assert.ok(Component, "a component was registered")
+assert.ok(PillComponent, "the composer-dock pill was registered")
+assert.ok(pillInject?.modelStore, "the pill receives the model store")
+
+// ---- render with the fake fetch -------------------------------------------
+
+let lastTree = null
+const render = () => { stateCursor = 0; lastTree = Component({}) }
+rerender = render
+render()
+await new Promise((resolve) => setTimeout(resolve, 20))
+
+const strings = []
+const walk = (node, sink = strings) => {
+  if (node == null || typeof node === "boolean") return
+  if (typeof node === "string" || typeof node === "number") { sink.push(String(node)); return }
+  if (Array.isArray(node)) { node.forEach((n) => walk(n, sink)); return }
+  if (typeof node === "object" && "props" in node) {
+    // Function components render by invocation, as React does.
+    if (typeof node.type === "function") { walk(node.type(node.props), sink); return }
+    walk(node.props.children, sink)
+  }
+}
+walk(lastTree)
+const text = strings.join(" ")
+
+// Meter fill widths must reflect the real fractions (regression: the 0.2.0
+// Meter treated 0–1 fractions as 0–100 percents, rendering a 2.6% fill as a
+// 0.026%-wide sliver).
+const widths = []
+const walkWidths = (node) => {
+  if (node == null || typeof node === "boolean") return
+  if (Array.isArray(node)) { node.forEach(walkWidths); return }
+  if (typeof node === "object" && "props" in node) {
+    if (typeof node.type === "function") { walkWidths(node.type(node.props)); return }
+    const width = node.props?.style?.width
+    if (typeof width === "string" && width.endsWith("%") && width !== "100%") widths.push(width)
+    walkWidths(node.props.children)
+  }
+}
+walkWidths(lastTree)
+assert.ok(widths.includes("2.57%"), `monthly meter fill 2.57% (got: ${widths.join(", ")})`)
+assert.ok(widths.includes("12.86%"), `session meter fill 12.86% (got: ${widths.join(", ")})`)
+assert.ok(widths.includes("50%"), `second model meter fill 50% (got: ${widths.join(", ")})`)
+
+assert.ok(text.includes("This month"), `monthly header rendered (got: ${text.slice(0, 200)})`)
+assert.ok(text.includes("2.6%"), "monthly percent rendered")
+assert.ok(text.includes("12.9%") || text.includes("13%"), "session percent rendered")
+assert.ok(text.includes("Resets"), "reset text rendered")
+assert.ok(text.includes("Pro"), "tier badge rendered")
+assert.ok(text.includes("Signed in as brady@example.com · Pro"), `identity header rendered (got: ${text.slice(0, 200)})`)
+assert.ok(text.includes("Spend by model"), "breakdown section rendered")
+assert.ok(text.includes("accounts/fireworks/models/glm-5p3"), "model row rendered")
+assert.ok(text.includes("Daily spend · live"), "live spend trend rendered")
+// The daily-spend default is the GitHub-style grid, not the table.
+assert.ok(text.includes("Less") && text.includes("More"), "grid legend rendered")
+assert.ok(text.includes("Total $11.75"), "grid total rendered")
+assert.ok(strings.includes("▦") && strings.includes("☰"), "grid/table picker rendered")
+assert.ok(strings.includes("Nov"), "grid month label rendered")
+assert.ok(!/\bDay\b/.test(text), "table header absent in the default grid view")
+// Grid cells carry branded hover tooltips ("date · amount", "no spend" for gaps).
+const tips = []
+const walkTips = (node) => {
+  if (node == null || typeof node === "boolean") return
+  if (Array.isArray(node)) { node.forEach(walkTips); return }
+  if (typeof node === "string" || typeof node === "number") return
+  if (typeof node.type === "function") { walkTips(node.type(node.props)); return }
+  if (typeof node.props?.["data-tip"] === "string") tips.push(node.props["data-tip"])
+  walkTips(node.props?.children)
+}
+walkTips(lastTree)
+assert.ok(tips.includes("Tue, Nov 3 · $4.25"), `day tooltip rendered (got: ${tips.join(" | ")})`)
+assert.ok(tips.includes("Wed, Nov 4 · $7.50"), "second day tooltip rendered")
+assert.ok(text.includes("$1.50 this period"), "attributed window total rendered")
+assert.ok(text.includes("$6.64"), "savings amount rendered")
+assert.ok(text.includes("cache hit"), "cache hit rendered")
+assert.ok(!text.includes("undefined"), "no undefined leaked into text")
+
+// Second pass: attribution still pending (INCOMPLETE, no rows) → the panel
+// keeps the section alive with the pending note and the live spend trend.
+resetHooks({ loading: false, error: null, usage: { ...USAGE, breakdown: { currency: "USD", total: 0, models: [], days: [], completeness: "INCOMPLETE", widened: false } } })
+rerender()
+const pendingStrings = []
+walk(lastTree, pendingStrings)
+const pendingText = pendingStrings.join(" ")
+assert.ok(pendingText.includes("Model attribution pending"), `pending note rendered (got: ${pendingText.slice(0, 300)})`)
+assert.ok(pendingText.includes("$11.75 this month · live"), "live spend total labeled while pending")
+assert.ok(pendingText.includes("Daily spend · live"), "live spend trend still rendered while pending")
+assert.ok(!pendingText.includes("undefined"), "no undefined leaked into pending text")
+
+// ---- cache behavior ---------------------------------------------------------
+// Reopening the settings page remounts the card; with a cached snapshot it
+// must paint instantly (no "Loading" flash), show the updating indicator while
+// a background refresh runs, and clear it when the refresh lands.
+let fetchCount = 0
+const baseFetch = globalThis.fetch
+globalThis.fetch = async (url, init) => { fetchCount += 1; return baseFetch(url, init) }
+
+resetHooks()
+effectRan = false
+mod.__testing.setUsageCache(USAGE, Date.now() - 10 * 60_000) // 10 min old → stale
+render()
+const instantStrings = []
+walk(lastTree, instantStrings)
+const instantText = instantStrings.join(" ")
+assert.ok(instantText.includes("This month"), `cached card painted instantly (got: ${instantText.slice(0, 200)})`)
+assert.ok(instantText.includes("Updating"), "updating indicator shown during background refresh")
+assert.ok(!instantText.includes("Loading Nexus usage"), "no loading flash over cached data")
+assert.ok(instantText.includes("2.6%"), "cached data actually rendered")
+
+await new Promise((resolve) => setTimeout(resolve, 20))
+const refreshedStrings = []
+walk(lastTree, refreshedStrings)
+const refreshedText = refreshedStrings.join(" ")
+assert.ok(refreshedText.includes("This month"), "card still rendered after background refresh")
+assert.ok(!refreshedText.includes("Updating"), "updating indicator cleared once refresh lands")
+assert.ok(!refreshedText.includes("Loading Nexus usage"), "no loading state after refresh")
+
+// A cache fetched moments ago is fresh: the refetch is skipped entirely.
+resetHooks()
+effectRan = false
+const fetchesBefore = fetchCount
+mod.__testing.setUsageCache(USAGE, Date.now())
+render()
+await new Promise((resolve) => setTimeout(resolve, 20))
+assert.equal(fetchCount, fetchesBefore, "fresh cache skips the background refetch")
+const freshStrings = []
+walk(lastTree, freshStrings)
+assert.ok(!freshStrings.join(" ").includes("Updating"), "no indicator when nothing is fetching")
+
+// ---- display-style switch ---------------------------------------------------
+// Clicking the picker's table button switches the section to the table view
+// and persists the choice through the config route.
+const findButton = (node, glyph) => {
+  if (node == null || typeof node === "boolean") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findButton(child, glyph); if (hit) return hit }
+    return null
+  }
+  if (typeof node === "string" || typeof node === "number") return null
+  if (typeof node.type === "function") return findButton(node.type(node.props), glyph)
+  if (node.props?.children === glyph && typeof node.props?.onClick === "function") return node
+  return findButton(node.props?.children, glyph)
+}
+const tableButton = findButton(lastTree, "☰")
+assert.ok(tableButton, "table-style picker button rendered")
+assert.equal(tableButton.props["aria-pressed"], false, "table button starts unpressed")
+tableButton.props.onClick()
+const tableStrings = []
+walk(lastTree, tableStrings)
+const tableText = tableStrings.join(" ")
+assert.ok(/\bDay\b/.test(tableText), "table header rendered after switching styles")
+assert.ok(tableText.includes("Tue, Nov 3"), "per-day row rendered in the table view")
+assert.ok(tableText.includes("Total $11.75"), "total row rendered in the table view")
+assert.ok(tableText.includes("$4.25"), "per-day amount rendered in the table view")
+assert.deepEqual(configPosts, [{ spendStyle: "table" }], "the style choice was POSTed to the config route")
+
+// ---- composer pill switch ---------------------------------------------------
+// The settings card carries a switch for the ambient pill; flipping it hides
+// the pill for the page and persists the choice through the config route.
+const findSwitch = (node) => {
+  if (node == null || typeof node === "boolean") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findSwitch(child); if (hit) return hit }
+    return null
+  }
+  if (typeof node === "string" || typeof node === "number") return null
+  if (typeof node.type === "function") return findSwitch(node.type(node.props))
+  if (node.props?.role === "switch") return node
+  return findSwitch(node.props?.children)
+}
+await new Promise((resolve) => setTimeout(resolve, 20))
+let pillSwitch = findSwitch(lastTree)
+assert.ok(pillSwitch, "the settings card renders the composer-pill switch")
+assert.equal(pillSwitch.props["aria-checked"], true, "the composer pill starts on")
+pillSwitch.props.onClick()
+assert.deepEqual(configPosts.at(-1), { pill: false }, "the switch persists the choice")
+assert.equal(mod.__testing.getPillEnabled(), false, "the pill is switched off for the page")
+
+// A background refresh landing must keep the chosen style (regression: the
+// poll used to replace the whole state object and reset the view to grid).
+effectRan = false
+mod.__testing.setUsageCache(USAGE, Date.now() - 10 * 60_000) // stale → the remount refreshes
+render()
+await new Promise((resolve) => setTimeout(resolve, 20))
+const afterRefreshStrings = []
+walk(lastTree, afterRefreshStrings)
+assert.ok(/\bDay\b/.test(afterRefreshStrings.join(" ")), "the table view survives a background refresh")
+assert.ok(afterRefreshStrings.join(" ").includes("Total $11.75"), "the card still renders after the refresh")
+
+// Remounting the card keeps the in-page choice: the picker sets a session
+// override that paints instantly and outlives persistence failures.
+resetHooks()
+effectRan = false
+render()
+const remountStrings = []
+walk(lastTree, remountStrings)
+assert.ok(/\bDay\b/.test(remountStrings.join(" ")), "the session style paints instantly on remount")
+await new Promise((resolve) => setTimeout(resolve, 20))
+const settledStrings = []
+walk(lastTree, settledStrings)
+assert.ok(/\bDay\b/.test(settledStrings.join(" ")), "the session style survives the config load on remount")
+
+// ---- ambient pill (conversation.composer.dock) --------------------------------
+// The pill shares the settings card's snapshot: a fresh cache paints instantly
+// and skips the refetch entirely. The chip stays neutral (host-chip styling) and
+// the detail panel opens on click with a label/value table; thresholds color
+// the numbers at 70%/90%; countdowns come from the pill's own display clock; a
+// failed read renders "unavailable" with the reason instead of guessing plenty.
+const renderPill = () => { stateCursor = 0; lastTree = PillComponent(pillInject) }
+rerender = renderPill
+mod.__testing.setPillEnabled(true)
+resetHooks()
+effectRan = false
+const fetchesAtPill = fetchCount
+renderPill()
+await new Promise((resolve) => setTimeout(resolve, 20))
+assert.equal(fetchCount, fetchesAtPill, "fresh shared cache: the pill skips the refetch")
+
+const findByClass = (node, className) => {
+  if (node == null || typeof node === "boolean") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findByClass(child, className); if (hit) return hit }
+    return null
+  }
+  if (typeof node === "string" || typeof node === "number") return null
+  if (typeof node.type === "function") return findByClass(node.type(node.props), className)
+  if (typeof node.props?.className === "string" && node.props.className.split(/\s+/).includes(className)) return node
+  return findByClass(node.props?.children, className)
+}
+let chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.ok(chip, "the pill renders as a chip button")
+assert.equal(chip.type, "button", "the chip is a button")
+assert.equal(chip.props["aria-haspopup"], "dialog", "the chip advertises its popover")
+assert.equal(chip.props["aria-expanded"], false, "the panel starts closed")
+let pillStrings = []
+walk(lastTree, pillStrings)
+let pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Nexus"), `pill rendered (got: ${pillText.slice(0, 200)})`)
+assert.ok(pillText.includes("2.6%"), "pill monthly percent rendered")
+assert.ok(pillText.includes("13%"), "pill session percent rendered")
+assert.ok(!pillText.includes("Nexus …"), "no loading state over cached data")
+assert.ok(!pillText.includes("⟳"), "no refresh indicator when nothing is fetching")
+assert.ok(!pillText.includes("undefined"), "no undefined leaked into the pill")
+// Closed by default: no table content in the tree.
+assert.ok(!pillText.includes("Month resets"), "the detail table stays closed until clicked")
+
+// Open the panel: the header + a label/value table with both windows.
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.equal(chip.props["aria-expanded"], true, "clicking the chip expands the panel")
+assert.ok(pillText.includes("Nexus usage"), "panel header rendered")
+assert.ok(pillText.includes("Pro"), "panel header carries the plan tier")
+assert.ok(pillText.includes("This month"), "month row rendered")
+assert.ok(pillText.includes("2.6% used"), "month percent rendered in the table")
+assert.ok(pillText.includes("Current session"), "session row rendered")
+assert.ok(pillText.includes("13% used"), "session percent rendered in the table")
+assert.ok(pillText.includes("Month resets") && pillText.includes("Session resets"), "reset rows rendered")
+const panelNode = (function findPanel(node) {
+  if (node == null || typeof node === "boolean") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findPanel(child); if (hit) return hit }
+    return null
+  }
+  if (typeof node === "string" || typeof node === "number") return null
+  if (typeof node.type === "function") return findPanel(node.type(node.props))
+  if (node.props?.role === "dialog") return node
+  return findPanel(node.props?.children)
+})(lastTree)
+assert.ok(panelNode, "the detail panel renders as a dialog")
+assert.equal(panelNode.props.style.position, "absolute", "the panel is anchored inside the chip root")
+assert.equal(panelNode.props.style.left, 0, "the panel aligns with the start of the chip")
+assert.equal(panelNode.props.style.bottom, "calc(100% + 6px)", "the panel opens above the chip")
+assert.equal(panelNode.props.style.width, 264, "the panel matches the host popover width")
+
+// Clicking the chip again closes it.
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.equal(chip.props["aria-expanded"], false, "clicking again collapses the panel")
+assert.ok(!pillStrings.join(" ").includes("Month resets"), "table content is gone when closed")
+
+// The settings switch drives every mounted pill: off renders nothing, on restores it.
+mod.__testing.setPillEnabled(false)
+renderPill()
+assert.equal(lastTree, null, "a switched-off pill renders nothing")
+mod.__testing.setPillEnabled(true)
+renderPill()
+assert.ok(findByClass(lastTree, "dsh-nexus-pill"), "switching the pill back on restores it")
+
+// Deterministic countdowns: pin the pill's display clock and re-render. The
+// reset *dates/times* are viewer-locale/timezone formatted, so only the
+// timezone-independent countdown strings are asserted.
+const PILL_NOW = new Date("2026-11-04T01:00:00Z")
+resetHooks({ loading: false, refreshing: false, usage: USAGE, error: null, now: PILL_NOW })
+renderPill()
+chip = findByClass(lastTree, "dsh-nexus-pill")
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("in 29d"), `monthly countdown rendered (got: ${pillText})`)
+assert.ok(pillText.includes("in 4h 18m"), `session countdown rendered (got: ${pillText})`)
+assert.ok(chip.props["aria-label"].includes("resets in 29d"), "aria label carries the countdown")
+
+// Thresholds: 75.4% monthly → warn tone, 93.2% session → limit tone.
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, seat: {
+  monthly: { ...USAGE.seat.monthly, usedPercent: 75.4 },
+  session: { ...USAGE.seat.session, usedPercent: 93.2 },
+} }, error: null, now: PILL_NOW })
+renderPill()
+const toneColors = []
+const walkTones = (node) => {
+  if (node == null || typeof node === "boolean") return
+  if (Array.isArray(node)) { node.forEach(walkTones); return }
+  if (typeof node === "string" || typeof node === "number") return
+  if (typeof node.type === "function") { walkTones(node.type(node.props)); return }
+  const color = node.props?.style?.color
+  if (typeof color === "string" && color.includes("state-")) toneColors.push(color)
+  walkTones(node.props?.children)
+}
+walkTones(lastTree)
+assert.ok(toneColors.includes("var(--dsw-alias-state-warn-primary, #b45309)"), `warn tone at 70%+ (got: ${toneColors.join(" | ")})`)
+assert.ok(toneColors.includes("var(--dsw-alias-state-error-primary, #dc2626)"), `limit tone at 90%+ (got: ${toneColors.join(" | ")})`)
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("75%") && pillText.includes("93%"), "threshold percents rendered")
+
+// Windows render as little circular trackers (the host context-meter drawing).
+const countClass = (node, className) => {
+  if (node == null || typeof node === "boolean") return 0
+  if (Array.isArray(node)) return node.reduce((sum, child) => sum + countClass(child, className), 0)
+  if (typeof node === "string" || typeof node === "number") return 0
+  if (typeof node.type === "function") return countClass(node.type(node.props), className)
+  const own = typeof node.props?.className === "string" && node.props.className.split(/\s+/).includes(className) ? 1 : 0
+  return own + countClass(node.props?.children, className)
+}
+assert.equal(countClass(lastTree, "dsh-nexus-ring"), 2, "one ring tracker per window")
+const ringDashes = []
+const walkRings = (node) => {
+  if (node == null || typeof node === "boolean") return
+  if (Array.isArray(node)) { node.forEach(walkRings); return }
+  if (typeof node === "string" || typeof node === "number") return
+  if (typeof node.type === "function") { walkRings(node.type(node.props)); return }
+  if (typeof node.props?.className === "string" && node.props.className.split(/\s+/).includes("dsh-nexus-ring")) {
+    ringDashes.push(node.props.strokeDasharray)
+  }
+  walkRings(node.props?.children)
+}
+walkRings(lastTree)
+assert.ok(ringDashes.every((dash) => typeof dash === "string" && dash.endsWith("34.55751918948772")), `rings draw a real fraction (got: ${ringDashes.join(" | ")})`)
+
+// A failed read is "unavailable" with the reason — never guessed as plentiful.
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, plan: { error: "No Nexus account found on this machine." }, seat: null }, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Nexus usage unavailable"), `unavailable state rendered (got: ${pillText})`)
+chip = findByClass(lastTree, "dsh-nexus-pill")
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Unavailable") && pillText.includes("No Nexus account found"), "unavailable panel names the reason")
+
+// Cold start with a failing fetch shows the transport error, not a blank pill.
+resetHooks({ loading: false, refreshing: false, usage: null, error: "fetch failed", now: PILL_NOW })
+renderPill()
+chip = findByClass(lastTree, "dsh-nexus-pill")
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Nexus usage unavailable"), "cold-start failure renders the unavailable pill")
+assert.ok(pillText.includes("fetch failed"), "cold-start panel carries the transport error")
+
+// The pill only exists for Nexus (Fireworks) routes: selecting another
+// provider's model in the session hides it, and picking the Nexus model again
+// restores it.
+const sessionStore = modelStores.get("session-1")
+sessionStore.setProvider("deepseek-account")
+resetHooks()
+renderPill()
+assert.equal(lastTree, null, "a non-Nexus model hides the pill")
+sessionStore.setProvider("fireworks")
+resetHooks()
+renderPill()
+assert.ok(findByClass(lastTree, "dsh-nexus-pill"), "switching back to the Nexus model restores the pill")
+
+mod.__testing.clearUsageCache()
+globalThis.fetch = baseFetch
+
+console.log("client-render: ok")
+console.log("rendered text:", text.slice(0, 300))
