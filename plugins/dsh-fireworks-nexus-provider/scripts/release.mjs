@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Git tag-driven release publishing for dsh-nexus-usage-panel.
+// Git tag-driven release publishing for dsh-fireworks-nexus-provider.
 //
 // A release IS a git tag. Bump `version` in package.json inside the change,
-// tag the release (`git tag -a dsh-nexus-usage-panel-v<MAJOR.MINOR.PATCH> -m "<message>"`), then run
+// tag the release (`git tag -a dsh-fireworks-nexus-provider-v<MAJOR.MINOR.PATCH> -m "<message>"`), then run
 // this script to publish the matching market entries. Node builtins only —
 // no npm and no dependencies anywhere in the flow:
 //
 //   node scripts/release.mjs [--dry-run] [--skip-test] [--engines "<range>"]
 //
-// Steps: run every test/*.mjs directly with node → collect dsh-nexus-usage-panel-v* tags that have
+// Steps: run every test/*.mjs directly with node → collect dsh-fireworks-nexus-provider-v* tags that have
 // no market entry yet (oldest first) → validate each tag (its own commit's
 // package.json must declare the tag's version) → prepend the pinned market
 // entry (the tag's commit sha, the tag's creation time, the dsh engines
@@ -27,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // ---- pure helpers (unit-tested by test/release.mjs) ------------------------
 
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
-const TAG_RE = /^dsh-nexus-usage-panel-v(\d+\.\d+\.\d+)$/;
+const TAG_RE = /^dsh-fireworks-nexus-provider-v(\d+\.\d+\.\d+)$/;
 
 /** "0.3.0" → { major, minor, patch }; throws on any other shape. */
 export function parseVersion(version) {
@@ -117,16 +117,16 @@ async function main() {
 	}
 
 	const known = new Set(plugin.versions.map((v) => v.version));
-	const tags = run("git", ["tag", "-l", "dsh-nexus-usage-panel-v*", "--sort=v:refname"]).split("\n").filter(Boolean);
+	const tags = run("git", ["tag", "-l", "dsh-fireworks-nexus-provider-v*", "--sort=v:refname"]).split("\n").filter(Boolean);
 	const pending = [];
 	for (const tag of tags) {
 		const version = tagVersion(tag);
-		if (!version) { console.log(`market: skipping ${tag} — not a dsh-nexus-usage-panel-v<MAJOR.MINOR.PATCH> release tag`); continue; }
+		if (!version) { console.log(`market: skipping ${tag} — not a dsh-fireworks-nexus-provider-v<MAJOR.MINOR.PATCH> release tag`); continue; }
 		if (known.has(version)) continue;
 		pending.push({ tag, version });
 	}
 	if (!pending.length) {
-		console.log(`market: every dsh-nexus-usage-panel-v* tag already has an entry (working tree at ${pkg.version})`);
+		console.log(`market: every dsh-fireworks-nexus-provider-v* tag already has an entry (working tree at ${pkg.version})`);
 		console.log("release: nothing to publish");
 		return;
 	}

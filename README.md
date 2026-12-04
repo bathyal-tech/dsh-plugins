@@ -6,7 +6,7 @@ Each directory under `plugins/` is an independent dsh package.
 | --- | --- |
 | [Diffs](plugins/dsh-diffs) | Side-by-side diffs in the changes-review panel |
 | [Fireworks Auto Review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset |
-| [Nexus Usage](plugins/dsh-nexus-usage-panel) | Fireworks Nexus plan and usage dashboard |
+| [Nexus Usage](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan and usage dashboard |
 | [Warp Subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage and an optional Oz provider |
 | [Worktree Panel](plugins/dsh-worktree-panel) | Git worktree management in the desktop sidebar |
 
@@ -15,7 +15,7 @@ Each directory under `plugins/` is an independent dsh package.
 From the repository root, link the plugin directory to your dsh profile. For example, to install the Nexus panel:
 
 ```sh
-dsh plugin --profile desktop add "link:$PWD/plugins/dsh-nexus-usage-panel"
+dsh plugin --profile desktop add "link:$PWD/plugins/dsh-fireworks-nexus-provider"
 ```
 
 For Diffs, build the client before adding the plugin:

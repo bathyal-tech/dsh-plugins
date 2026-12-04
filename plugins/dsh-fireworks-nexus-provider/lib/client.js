@@ -1,10 +1,11 @@
-// dsh-nexus-usage-panel — client half.
+// dsh-fireworks-nexus-provider — client half.
 // Renders the Fireworks Nexus usage dashboard ("This month — N% used · Resets
 // …", "N% Current session · Resets at …") as a "Nexus Usage" settings page in
 // the DSH Web GUI, mirroring the Nexus desktop app's Overview card. Reads the
-// host half's /api/dsh-nexus-usage/usage route; no other data source.
+// host half's /api/dsh-fireworks-nexus-provider/usage route; no other data
+// source.
 window.__ModuleLoader__.load({
-	id: "dsh-nexus-usage-panel",
+	id: "dsh-fireworks-nexus-provider",
 	factory: (require) => {
 		var module = { exports: {} };
 		var exports = module.exports;
@@ -12,7 +13,7 @@ window.__ModuleLoader__.load({
 		let react_jsx_runtime = require("react/jsx-runtime");
 		let react = require("react");
 
-		const API_PREFIX = "/api/dsh-nexus-usage";
+		const API_PREFIX = "/api/dsh-fireworks-nexus-provider";
 
 		// Nexus-dark palette; stays legible in either DSH theme.
 		const COLORS = {
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
 		const fetchUsage = () => fetch(`${API_PREFIX}/usage`, { credentials: "same-origin" })
 			.then((r) => r.json());
 
-		// Plugin config (persisted host-side at ~/.dsh/nexus-usage-panel.json):
+		// Plugin config (persisted host-side at ~/.dsh/fireworks-nexus-provider.json):
 		// the daily-spend display style ("grid" default, "table" the other
 		// value) and whether the ambient composer pill is shown. Read once per
 		// page load; the settings card writes changes back best-effort.
@@ -218,7 +219,7 @@ window.__ModuleLoader__.load({
 			if (tooltipStylesReady || typeof document === "undefined" || !document.head) return;
 			tooltipStylesReady = true;
 			const style = document.createElement("style");
-			style.id = "dsh-nexus-usage-tooltip";
+			style.id = "dsh-fireworks-nexus-provider-tooltip";
 			style.textContent = [
 				".dsh-nexus-tip{position:relative}",
 				".dsh-nexus-tip:hover{z-index:2}",
@@ -240,7 +241,7 @@ window.__ModuleLoader__.load({
 			if (pillStylesReady || typeof document === "undefined" || !document.head) return;
 			pillStylesReady = true;
 			const style = document.createElement("style");
-			style.id = "dsh-nexus-usage-pill";
+			style.id = "dsh-fireworks-nexus-provider-pill";
 			style.textContent = [
 				".dsh-nexus-pill{background:transparent;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,0.9))}",
 				"@media (hover:hover){.dsh-nexus-pill:hover{background:rgba(236,72,153,0.12);box-shadow:inset 0 0 0 1px rgba(236,72,153,0.55)}}",
@@ -916,7 +917,7 @@ window.__ModuleLoader__.load({
 		function apply(ctx) {
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
-				id: "dsh-nexus-usage-panel",
+				id: "dsh-fireworks-nexus-provider",
 				order: 40,
 				label: () => "Nexus Usage",
 			}, UsageCard));
@@ -927,7 +928,7 @@ window.__ModuleLoader__.load({
 			ctx.inject(["modelDirectories"], (scope) => {
 				scope.slots.inject("conversation.composer.dock", () => scope.slots.register({
 					name: "conversation.composer.dock",
-					id: "dsh-nexus-usage-panel",
+					id: "dsh-fireworks-nexus-provider",
 					order: 50,
 					label: () => "Nexus Usage",
 					inject: (sessionId) => ({

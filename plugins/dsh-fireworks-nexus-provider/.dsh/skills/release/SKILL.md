@@ -1,13 +1,13 @@
 ---
 name: release
-description: Cut a versioned release of the dsh-nexus-usage-panel plugin — the git tag is the release; publish the market entries and tags. Use when the user asks to release, ship, cut, or publish a version of this plugin, or to prepare the next one.
+description: Cut a versioned release of the dsh-fireworks-nexus-provider plugin — the git tag is the release; publish the market entries and tags. Use when the user asks to release, ship, cut, or publish a version of this plugin, or to prepare the next one.
 ---
 
-# Release dsh-nexus-usage-panel
+# Release dsh-fireworks-nexus-provider
 
 A release is a git tag, nothing else. Never bump versions with npm tooling and never edit `market/index.json` by hand — [scripts/release.mjs](../../../scripts/release.mjs) is the single path to the market index, and it pins each entry to the tag's commit sha.
 
-Run these commands from the plugin directory, `plugins/dsh-nexus-usage-panel`.
+Run these commands from the plugin directory, `plugins/dsh-fireworks-nexus-provider`.
 
 ## Steps
 
@@ -16,7 +16,7 @@ Run these commands from the plugin directory, `plugins/dsh-nexus-usage-panel`.
 2. Tag the release — this is the act of releasing:
 
    ```
-   git tag -a dsh-nexus-usage-panel-v<MAJOR.MINOR.PATCH> -m "<one-line release message>"
+   git tag -a dsh-fireworks-nexus-provider-v<MAJOR.MINOR.PATCH> -m "<one-line release message>"
    ```
 
    The message is one line, what changed and why, in the voice of the existing history. The tag must be on a commit whose package.json declares the same version — the publishing script enforces this.
@@ -27,7 +27,7 @@ Run these commands from the plugin directory, `plugins/dsh-nexus-usage-panel`.
    node scripts/release.mjs [--dry-run] [--skip-test] [--engines "<range>"]
    ```
 
-   It runs every `test/*.mjs` directly with node, finds `dsh-nexus-usage-panel-v*` tags with no market entry yet, validates each tag against its own commit, prepends the pinned entry (tag's commit sha, tag creation time, dsh engines range — default: the previous entry's), and commits `market index: <version> default`. `--dry-run` previews everything without writing.
+   It runs every `test/*.mjs` directly with node, finds `dsh-fireworks-nexus-provider-v*` tags with no market entry yet, validates each tag against its own commit, prepends the pinned entry (tag's commit sha, tag creation time, dsh engines range — default: the previous entry's), and commits `market index: <version> default`. `--dry-run` previews everything without writing.
 
 4. Publishing to the remote is a separate, deliberate step: only `git push --follow-tags origin <branch>` when the user asks to publish or has confirmed. Nothing in the flow pushes.
 

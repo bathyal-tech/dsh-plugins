@@ -1,4 +1,4 @@
-// dsh-nexus-usage-panel — host half.
+// dsh-fireworks-nexus-provider — host half.
 // Serves the Fireworks Nexus usage data that the Nexus desktop app's Overview
 // card shows ("This month — N% used · Resets …", "N% Current session · Resets
 // at …") to this plugin's client half, which renders it as a DSH panel.
@@ -21,12 +21,15 @@ import { homedir } from "node:os"
 
 const execFileAsync = promisify(execFile)
 
-const API_PREFIX = "/api/dsh-nexus-usage"
+const API_PREFIX = "/api/dsh-fireworks-nexus-provider"
 const KEYCHAIN_SERVICE = "FireworksAI"
 const KEYCHAIN_ACCOUNT = "fireworks-api-key"
 const REQUEST_TIMEOUT_MS = 10_000
 const CACHE_TTL_MS = 60_000
-const SETTINGS_PATH = join(homedir(), ".dsh", "nexus-usage-panel.json")
+const SETTINGS_PATH = join(homedir(), ".dsh", "fireworks-nexus-provider.json")
+// The pre-rename file is the read fallback (see readSettings) so an upgrade
+// keeps the user's display choices; writes always target the new path.
+const LEGACY_SETTINGS_PATH = join(homedir(), ".dsh", "nexus-usage-panel.json")
 const SPEND_STYLES = ["grid", "table"]
 
 const inject = ["webServer"]
@@ -276,17 +279,24 @@ export function pillValue(value) {
 }
 
 // ---------------------------------------------------------------------------
-// display settings (persisted under ~/.dsh/nexus-usage-panel.json)
+// display settings (persisted under ~/.dsh/fireworks-nexus-provider.json)
 // ---------------------------------------------------------------------------
 
-/** The saved display settings; a missing or malformed file answers the defaults. */
-export async function readSettings(path = SETTINGS_PATH) {
-  try {
-    const raw = JSON.parse(await readFile(path, "utf8"))
-    return { spendStyle: spendStyleValue(raw?.spendStyle), pill: pillValue(raw?.pill) }
-  } catch {
-    return { spendStyle: spendStyleValue(null), pill: pillValue(null) }
+/** The saved display settings; a missing or malformed file answers the
+  * defaults. The pre-rename ~/.dsh/nexus-usage-panel.json is read when the
+  * new file is missing or malformed, so a rename keeps the user's choices;
+  * the first write lands at the new path and wins from then on. */
+export async function readSettings(path = SETTINGS_PATH, legacyPath = LEGACY_SETTINGS_PATH) {
+  for (const candidate of [path, legacyPath]) {
+    if (!candidate) continue
+    try {
+      const raw = JSON.parse(await readFile(candidate, "utf8"))
+      return { spendStyle: spendStyleValue(raw?.spendStyle), pill: pillValue(raw?.pill) }
+    } catch {
+      // missing or malformed — fall through to the next candidate
+    }
   }
+  return { spendStyle: spendStyleValue(null), pill: pillValue(null) }
 }
 
 /** Persist the display settings. */

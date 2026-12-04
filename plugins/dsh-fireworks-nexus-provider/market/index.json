@@ -1,17 +1,17 @@
 {
   "format": 1,
   "title": "Brady's DSH plugins",
-  "description": "Community DSH plugins: the Nexus usage dashboard panel.",
+  "description": "Community DSH plugins: the Fireworks Nexus provider (usage dashboard panel).",
   "plugins": [
     {
-      "name": "dsh-nexus-usage-panel",
+      "name": "dsh-fireworks-nexus-provider",
       "title": "Nexus Usage",
       "description": "Nexus usage dashboard panel: Fireworks Nexus plan usage (monthly %, 5-hour session %, reset times, Pro badge) read from the same private API the Nexus desktop app uses.",
       "author": "bradywatkinson",
-      "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-nexus-usage-panel#readme",
+      "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-fireworks-nexus-provider#readme",
       "repository": {
         "url": "https://github.com/bathyal-tech/dsh-plugins",
-        "directory": "plugins/dsh-nexus-usage-panel"
+        "directory": "plugins/dsh-fireworks-nexus-provider"
       },
       "metadata": {
         "keywords": [
@@ -19,7 +19,7 @@
           "fireworks",
           "usage",
           "dashboard",
-          "panel"
+          "provider"
         ]
       },
       "versions": [

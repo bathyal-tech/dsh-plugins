@@ -37,7 +37,7 @@ const CONFIG = { ok: true, spendStyle: "grid" }
 const configPosts = []
 globalThis.fetch = async (url, init) => {
   const target = String(url)
-  if (target.includes("/api/dsh-nexus-usage/config")) {
+  if (target.includes("/api/dsh-fireworks-nexus-provider/config")) {
     assert.ok(!init?.method || init.method === "POST", `unexpected config method ${init?.method}`)
     if (init?.method === "POST") {
       const body = JSON.parse(init.body)
@@ -48,7 +48,7 @@ globalThis.fetch = async (url, init) => {
     }
     return { json: async () => CONFIG }
   }
-  assert.ok(target.includes("/api/dsh-nexus-usage/usage"), `unexpected fetch ${target}`)
+  assert.ok(target.includes("/api/dsh-fireworks-nexus-provider/usage"), `unexpected fetch ${target}`)
   return { json: async () => USAGE }
 }
 globalThis.setInterval = () => 0
@@ -100,7 +100,7 @@ let captured = null
 const window = { __ModuleLoader__: { load: (entry) => { captured = entry } } }
 new Function("window", source)(window)
 assert.ok(captured, "bundle registered with the ModuleLoader")
-assert.equal(captured.id, "dsh-nexus-usage-panel")
+assert.equal(captured.id, "dsh-fireworks-nexus-provider")
 
 const mod = captured.factory(fakeRequire)
 assert.equal(typeof mod.apply, "function")
@@ -148,7 +148,7 @@ const ctx = {
       fn()
     },
     register(props, component) {
-      assert.equal(props.id, "dsh-nexus-usage-panel", "registrations carry the plugin id")
+      assert.equal(props.id, "dsh-fireworks-nexus-provider", "registrations carry the plugin id")
       if (props.name === "settings.section") {
         assert.equal(props.order, 40, "settings card keeps its pinned order")
         Component = component
