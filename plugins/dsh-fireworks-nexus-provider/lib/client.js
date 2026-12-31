@@ -1,10 +1,11 @@
-// dsh-nexus-usage-panel — client half.
+// dsh-fireworks-nexus-provider — client half.
 // Renders the Fireworks Nexus usage dashboard ("This month — N% used · Resets
 // …", "N% Current session · Resets at …") as a "Nexus Usage" settings page in
 // the DSH Web GUI, mirroring the Nexus desktop app's Overview card. Reads the
-// host half's /api/dsh-nexus-usage/usage route; no other data source.
+// host half's /api/dsh-fireworks-nexus-provider/usage route; no other data
+// source.
 window.__ModuleLoader__.load({
-	id: "dsh-nexus-usage-panel",
+	id: "dsh-fireworks-nexus-provider",
 	factory: (require) => {
 		var module = { exports: {} };
 		var exports = module.exports;
@@ -12,7 +13,7 @@ window.__ModuleLoader__.load({
 		let react_jsx_runtime = require("react/jsx-runtime");
 		let react = require("react");
 
-		const API_PREFIX = "/api/dsh-nexus-usage";
+		const API_PREFIX = "/api/dsh-fireworks-nexus-provider";
 
 		// Nexus-dark palette; stays legible in either DSH theme.
 		const COLORS = {
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
 		const fetchUsage = () => fetch(`${API_PREFIX}/usage`, { credentials: "same-origin" })
 			.then((r) => r.json());
 
-		// Plugin config (persisted host-side at ~/.dsh/nexus-usage-panel.json):
+		// Plugin config (persisted host-side at ~/.dsh/fireworks-nexus-provider.json):
 		// the daily-spend display style ("grid" default, "table" the other
 		// value) and whether the ambient composer pill is shown. Read once per
 		// page load; the settings card writes changes back best-effort.
@@ -218,7 +219,7 @@ window.__ModuleLoader__.load({
 			if (tooltipStylesReady || typeof document === "undefined" || !document.head) return;
 			tooltipStylesReady = true;
 			const style = document.createElement("style");
-			style.id = "dsh-nexus-usage-tooltip";
+			style.id = "dsh-fireworks-nexus-provider-tooltip";
 			style.textContent = [
 				".dsh-nexus-tip{position:relative}",
 				".dsh-nexus-tip:hover{z-index:2}",
@@ -240,7 +241,7 @@ window.__ModuleLoader__.load({
 			if (pillStylesReady || typeof document === "undefined" || !document.head) return;
 			pillStylesReady = true;
 			const style = document.createElement("style");
-			style.id = "dsh-nexus-usage-pill";
+			style.id = "dsh-fireworks-nexus-provider-pill";
 			style.textContent = [
 				".dsh-nexus-pill{background:transparent;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,0.9))}",
 				"@media (hover:hover){.dsh-nexus-pill:hover{background:rgba(236,72,153,0.12);box-shadow:inset 0 0 0 1px rgba(236,72,153,0.55)}}",
@@ -626,6 +627,30 @@ window.__ModuleLoader__.load({
 			return `in ${Math.round(hours / 24)}d`;
 		}
 
+		/** The active boost only: expired/future windows never linger in the dock. */
+		function activeUltrafastWindow(ultrafast, now = new Date()) {
+			if (!ultrafast?.available || ultrafast.error || !ultrafast.window) return null;
+			const start = Date.parse(ultrafast.window.startTime);
+			const end = Date.parse(ultrafast.window.endTime);
+			const at = now.getTime();
+			return Number.isFinite(start) && Number.isFinite(end) && start <= at && at < end ? ultrafast.window : null;
+		}
+
+		/** The active boost's remaining time; don't call the last minute "now". */
+		function ultrafastCountdownLabel(iso, now = new Date()) {
+			const remaining = Date.parse(iso) - now.getTime();
+			if (remaining > 0 && remaining < 60_000) return "in <1m";
+			return countdownLabel(iso, now);
+		}
+
+		/** Share of the active boost window still left, 0–1. */
+		function ultrafastRemainingFraction(window, now = new Date()) {
+			const start = Date.parse(window?.startTime);
+			const end = Date.parse(window?.endTime);
+			if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+			return Math.max(0, Math.min(1, (end - now.getTime()) / (end - start)));
+		}
+
 		/** The pill's windows: month + session percents with their reset times. */
 		function pillWindows(usage) {
 			const seat = usage?.seat && !usage.seat.error ? usage.seat : null;
@@ -653,6 +678,26 @@ window.__ModuleLoader__.load({
 						className: "dsh-nexus-ring", cx: 7, cy: 7, fill: "none", r: RING_RADIUS,
 						stroke: TONES[tone].ring, strokeLinecap: "round", strokeWidth: 2,
 						strokeDasharray: `${(RING_CIRCUMFERENCE * value) / 100} ${RING_CIRCUMFERENCE}`,
+						transform: "rotate(-90 7 7)",
+					}),
+				],
+			});
+		}
+
+		/** Bonus-window timer, drawn like the usage rings: the arc is the time left. */
+		function BonusTimer({ fraction }) {
+			const value = Math.max(0, Math.min(1, Number(fraction) || 0));
+			return react_jsx_runtime.jsxs("svg", {
+				"aria-hidden": true, height: 14, style: { flex: "none" }, viewBox: "0 0 14 14", width: 14,
+				children: [
+					react_jsx_runtime.jsx("circle", {
+						cx: 7, cy: 7, fill: "none", r: RING_RADIUS,
+						stroke: "var(--dsw-alias-border-l3, rgba(255,255,255,0.14))", strokeWidth: 2,
+					}),
+					react_jsx_runtime.jsx("circle", {
+						className: "dsh-nexus-bonus-timer", cx: 7, cy: 7, fill: "none", r: RING_RADIUS,
+						stroke: COLORS.pink, strokeLinecap: "round", strokeWidth: 2,
+						strokeDasharray: `${RING_CIRCUMFERENCE * value} ${RING_CIRCUMFERENCE}`,
 						transform: "rotate(-90 7 7)",
 					}),
 				],
@@ -700,6 +745,130 @@ window.__ModuleLoader__.load({
 			return !hasStore || provider == null || isNexusProvider(provider);
 		}
 
+		const SPEED_LABELS = { standard: "Standard", fast: "Fast", ultrafast: "Ultra-fast", flex: "Flex" };
+		const SPEED_ORDER = ["standard", "fast", "ultrafast", "flex"];
+
+		/** A Nexus model id's chosen serving tier. Auto is a router, not a pinned speed. */
+		function speedTierOf(model) {
+			const id = String(model ?? "").toLowerCase();
+			if (id === "auto" || id.startsWith("auto-")) return "auto";
+			if (/-ultrafast(?:-us)?(?:-latest)?$/.test(id)) return "ultrafast";
+			if (/-flex(?:-spot)?$/.test(id)) return "flex";
+			if (/-fast(?:-us)?(?:-latest)?$/.test(id)) return "fast";
+			return "standard";
+		}
+
+		/** The standard-family stem shared by a model's serving variants. */
+		function speedStem(model) {
+			const id = String(model ?? "");
+			if (speedTierOf(id) === "auto") return null;
+			return id
+				.replace(/-ultrafast(?=(?:-us)?(?:-latest)?$)/i, "")
+				.replace(/-flex(?:-spot)?$/i, "")
+				.replace(/-fast(?=(?:-us)?(?:-latest)?$)/i, "");
+		}
+
+		/** Catalog-backed speed variants for the selected Nexus model. */
+		function speedChoices(snapshot) {
+			const current = snapshot?.current;
+			if (!isNexusProvider(current?.provider)) return [];
+			const stem = speedStem(current.model);
+			if (!stem) return [];
+			const group = (snapshot.groups ?? []).find((candidate) => candidate?.id === current.provider);
+			const models = Array.isArray(group?.models) ? group.models : [];
+			const choices = [];
+			for (const model of models) {
+				if (!model || typeof model.id !== "string" || speedStem(model.id) !== stem) continue;
+				const tier = speedTierOf(model.id);
+				if (!SPEED_LABELS[tier] || choices.some((choice) => choice.tier === tier)) continue;
+				choices.push({ tier, label: SPEED_LABELS[tier], model });
+			}
+			return choices.sort((a, b) => SPEED_ORDER.indexOf(a.tier) - SPEED_ORDER.indexOf(b.tier));
+		}
+
+		/** Keep the selected effort only when the target speed variant offers it. */
+		function speedSelection(snapshot, target) {
+			const effort = snapshot?.current?.reasoningEffort;
+			const efforts = Array.isArray(target?.reasoning?.efforts) ? target.reasoning.efforts : [];
+			return {
+				provider: snapshot.current.provider,
+				model: target.id,
+				...(effort && efforts.some((level) => level?.id === effort) ? { reasoningEffort: effort } : {}),
+			};
+		}
+
+		/** Follow one session model-directory snapshot. */
+		function useModelSnapshot(store) {
+			const [snapshot, setSnapshot] = react.useState(() => readModelSnapshot(store));
+			react.useEffect(() => {
+				const sync = () => setSnapshot(readModelSnapshot(store));
+				sync();
+				return store && typeof store.subscribe === "function" ? store.subscribe(sync) : undefined;
+			}, [store]);
+			return snapshot;
+		}
+
+		const menuRowStyle = {
+			alignItems: "center", background: "transparent", border: 0, borderRadius: 6, color: "inherit",
+			cursor: "pointer", display: "flex", font: "inherit", gap: 8, minHeight: 32, padding: "6px 8px",
+			textAlign: "left", width: "100%",
+		};
+
+		/** Root model-menu row for selected-model speed variants. */
+		function SpeedOption({ modelStore, locked, openPane }) {
+			const snapshot = useModelSnapshot(modelStore);
+			const choices = speedChoices(snapshot);
+			if (choices.length < 2) return null;
+			const selected = choices.find((choice) => choice.model.id === snapshot.current.model) ?? choices[0];
+			return react_jsx_runtime.jsxs("button", {
+				"data-model-menu-pane": "nexus-speed", disabled: locked, role: "menuitem", style: menuRowStyle, type: "button",
+				onClick: () => openPane({ key: "nexus-speed", title: "Speed" }),
+				children: [
+					react_jsx_runtime.jsx("span", { style: { flex: 1 }, children: "Speed" }),
+					react_jsx_runtime.jsx("span", { style: { color: COLORS.muted }, children: selected.label }),
+					react_jsx_runtime.jsx("span", { "aria-hidden": true, style: { color: COLORS.muted }, children: "›" }),
+				],
+			});
+		}
+
+		/** Detail pane that pins one catalog serving tier for the selected model. */
+		function SpeedPane({ modelStore, selectModel, locked, dismiss, reportFailure }) {
+			const snapshot = useModelSnapshot(modelStore);
+			const choices = speedChoices(snapshot);
+			if (choices.length < 2) return null;
+			const choose = async (choice) => {
+				if (choice.model.id === snapshot.current.model) {
+					dismiss();
+					return;
+				}
+				try {
+					const result = await selectModel(speedSelection(snapshot, choice.model));
+					if (result?.ok === false) {
+						reportFailure(`${result.error?.code ?? "error"}: ${result.error?.message ?? "Couldn't change speed."}`);
+						return;
+					}
+					dismiss();
+				} catch (error) {
+					reportFailure(String(error?.message ?? error));
+				}
+			};
+			return react_jsx_runtime.jsx("div", { role: "menu", "aria-label": "Speed", children: choices.map((choice, index) => {
+				const checked = choice.model.id === snapshot.current.model;
+				return react_jsx_runtime.jsxs("button", {
+					"aria-checked": checked, autoFocus: checked || (index === 0 && !choices.some((item) => item.model.id === snapshot.current.model)),
+					disabled: locked, role: "menuitemradio", style: menuRowStyle, type: "button",
+					onClick: () => { void choose(choice); },
+					children: [
+						react_jsx_runtime.jsxs("span", { style: { display: "flex", flex: 1, flexDirection: "column" }, children: [
+							react_jsx_runtime.jsx("span", { children: choice.label }),
+							react_jsx_runtime.jsx("span", { style: { color: COLORS.muted, fontSize: 11 }, children: choice.model.name ?? choice.model.id }),
+						] }),
+						react_jsx_runtime.jsx("span", { "aria-hidden": true, children: checked ? "✓" : "" }),
+					],
+				}, choice.tier);
+			}) });
+		}
+
 		/** The composer-dock pill: ambient month/session meters + click-open table. */
 		function UsagePill({ modelStore }) {
 			const [state, setState] = react.useState(() => (usageCache
@@ -711,6 +880,7 @@ window.__ModuleLoader__.load({
 			// (Fireworks) routes, so another provider's model hides it. The ref
 			// mirrors it for the long-lived poll effect.
 			const [modelProvider, setModelProvider] = react.useState(() => providerOf(modelStore));
+			const [modelId, setModelId] = react.useState(() => readModelSnapshot(modelStore)?.current?.model ?? null);
 			const providerRef = react.useRef(modelProvider);
 			const openRef = react.useRef(false);
 			const rootRef = react.useRef(null);
@@ -729,7 +899,11 @@ window.__ModuleLoader__.load({
 				const sync = () => {
 					const next = providerOf(modelStore, providerRef.current);
 					providerRef.current = next;
-					if (alive) setModelProvider(next);
+					if (alive) {
+						setModelProvider(next);
+						const model = readModelSnapshot(modelStore)?.current?.model;
+						if (typeof model === "string") setModelId(model);
+					}
 				};
 				const unsubscribeModel = modelStore && typeof modelStore.subscribe === "function"
 					? modelStore.subscribe(sync)
@@ -810,19 +984,30 @@ window.__ModuleLoader__.load({
 			const usage = state.usage;
 			const plan = usage?.plan && !usage.plan.error ? usage.plan : null;
 			const windows = pillWindows(usage);
-			const unavailable = !state.loading && (!usage || usage.ok === false || (!windows.length && !plan));
+			const chosenSpeed = modelId ? speedTierOf(modelId) : null;
+			const chosenSpeedLabel = chosenSpeed === "auto" ? "Auto" : SPEED_LABELS[chosenSpeed] ?? null;
+			// Fireworks applies account drops to Nexus Auto, not to a concrete pinned model.
+			const bonusEligible = !modelId || chosenSpeed === "auto";
+			const ultrafastWindow = bonusEligible ? activeUltrafastWindow(usage?.ultrafast, state.now) : null;
+			const ultrafastCountdown = ultrafastCountdownLabel(ultrafastWindow?.endTime, state.now);
+			const usageUnavailable = !state.loading && (!usage || usage.ok === false || (!windows.length && !plan));
+			const unavailable = usageUnavailable && !ultrafastWindow;
 			const reason = usage?.plan?.error || usage?.seat?.error
 				|| usage?.planError?.error || usage?.seatError?.error
 				|| state.error || "usage unreadable";
 			const tier = plan?.tier ? plan.tier.charAt(0).toUpperCase() + plan.tier.slice(1) : null;
 
-			const summary = windows.map((window) => {
+			const windowSummary = windows.map((window) => {
 				const countdown = countdownLabel(window.resetAt, state.now);
 				return `${window.label} ${percentLabel(window.percent)} used${countdown ? `, resets ${countdown}` : ""}`;
 			});
+			const speedSummary = chosenSpeedLabel ? `Speed ${chosenSpeedLabel}` : "";
+			const boostSummary = `Bonus Ultra-fast active${ultrafastCountdown ? `, ends ${ultrafastCountdown}` : ""}`;
+			const usageSummary = usageUnavailable
+				? `Nexus usage unavailable: ${reason}`
+				: `Nexus usage: ${windowSummary.join("; ")}`;
 			const ariaLabel = state.loading ? "Nexus usage: reading"
-				: unavailable ? `Nexus usage unavailable: ${reason}`
-					: `Nexus usage: ${summary.join("; ")}`;
+				: [usageSummary, speedSummary, ultrafastWindow ? boostSummary : ""].filter(Boolean).join("; ");
 
 			const toggle = () => setOpen(!openRef.current);
 
@@ -838,12 +1023,17 @@ window.__ModuleLoader__.load({
 			}, label);
 
 			const tableRows = [];
+			if (chosenSpeedLabel) tableRows.push(row("Chosen speed", chosenSpeed === "auto" ? "Auto routing" : chosenSpeedLabel));
+			if (ultrafastWindow) {
+				const until = formatResetTime(ultrafastWindow.endTime);
+				tableRows.push(row("Bonus Ultra-fast", ["Active", until && `until ${until}`, ultrafastCountdown].filter(Boolean).join(" · ")));
+			}
 			if (state.loading) {
 				tableRows.push(row("Status", "Reading usage…"));
-			} else if (unavailable) {
+			} else if (usageUnavailable) {
 				tableRows.push(row("Status", "Unavailable"));
 				tableRows.push(row("Reason", reason));
-			} else if (!windows.length) {
+			} else if (!windows.length && plan) {
 				tableRows.push(row("Plan", tier || "Active"));
 				tableRows.push(row("Seat usage", "Not offered on this plan"));
 			} else {
@@ -895,6 +1085,22 @@ window.__ModuleLoader__.load({
 								] }, window.label);
 							}),
 							tier && !windows.length ? react_jsx_runtime.jsx("span", { children: tier }) : null,
+							chosenSpeed && chosenSpeed !== "standard" && chosenSpeed !== "auto" ? react_jsx_runtime.jsx("span", {
+								className: "dsh-nexus-speed",
+								style: { color: COLORS.label, fontWeight: 600 },
+								title: `Chosen speed: ${chosenSpeedLabel}`,
+								children: chosenSpeedLabel,
+							}, "speed") : null,
+							ultrafastWindow ? react_jsx_runtime.jsxs("span", {
+								className: "dsh-nexus-ultrafast",
+								style: { alignItems: "center", color: COLORS.label, display: "inline-flex", fontWeight: 600, gap: 3 },
+								title: `Bonus Ultra-fast active until ${formatResetTime(ultrafastWindow.endTime)}`,
+								children: [
+									react_jsx_runtime.jsx(BonusTimer, { fraction: ultrafastRemainingFraction(ultrafastWindow, state.now) }, "timer"),
+									react_jsx_runtime.jsx("span", { "aria-hidden": true, style: { color: COLORS.pink }, children: "⚡" }, "bolt"),
+									"Bonus",
+								],
+							}, "ultrafast") : null,
 							state.refreshing ? react_jsx_runtime.jsx("span", { "aria-hidden": true, children: "⟳" }) : null,
 						],
 			});
@@ -916,7 +1122,7 @@ window.__ModuleLoader__.load({
 		function apply(ctx) {
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
-				id: "dsh-nexus-usage-panel",
+				id: "dsh-fireworks-nexus-provider",
 				order: 40,
 				label: () => "Nexus Usage",
 			}, UsageCard));
@@ -925,9 +1131,26 @@ window.__ModuleLoader__.load({
 			// The model directory is optional so a host without it still mounts
 			// the pill (reported as routing-unknown, i.e. always shown).
 			ctx.inject(["modelDirectories"], (scope) => {
+				// Speed is a catalog-backed model variant, so the model menu writes it
+				// through the same session directory as DSH's built-in model picker.
+				scope.slots.inject("conversation.input.model.options", () => scope.slots.register({
+					name: "conversation.input.model.options",
+					id: "dsh-fireworks-nexus-provider.speed",
+					order: 20,
+					label: () => "Speed",
+					inject: (sessionId) => ({ modelStore: scope.modelDirectories.directoryFor(sessionId).store }),
+				}, SpeedOption));
+				scope.slots.inject("conversation.input.model.pane", () => scope.slots.register({
+					name: "conversation.input.model.pane",
+					key: "nexus-speed",
+					inject: (sessionId) => {
+						const directory = scope.modelDirectories.directoryFor(sessionId);
+						return { modelStore: directory.store, selectModel: (selection) => directory.select(selection) };
+					},
+				}, SpeedPane));
 				scope.slots.inject("conversation.composer.dock", () => scope.slots.register({
 					name: "conversation.composer.dock",
-					id: "dsh-nexus-usage-panel",
+					id: "dsh-fireworks-nexus-provider",
 					order: 50,
 					label: () => "Nexus Usage",
 					inject: (sessionId) => ({
@@ -946,6 +1169,10 @@ window.__ModuleLoader__.load({
 			clearUsageCache: () => { usageCache = null; },
 			setPillEnabled,
 			getPillEnabled: () => pillEnabled,
+			speedTierOf,
+			speedChoices,
+			speedSelection,
+			ultrafastRemainingFraction,
 		};
 		return module.exports;
 	}

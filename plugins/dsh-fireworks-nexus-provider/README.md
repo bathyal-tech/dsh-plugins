@@ -1,4 +1,4 @@
-# dsh-nexus-usage-panel
+# dsh-fireworks-nexus-provider
 
 Nexus usage dashboard panel for the [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web GUI.
 It mirrors the **Fireworks Nexus** desktop app's Overview card — plan tier badge, "This month — N% used · Resets <date>", and "N% Current session · Resets at <time>" with pink meters — as a **Nexus Usage** page in the DSH Web GUI, goes beyond it with a **per-model spend breakdown** and an **estimated savings + cache-hit** line (Milestone 2 introspection), and keeps the numbers ambient with a **usage pill below the composer**.
@@ -16,6 +16,7 @@ The panel reads the same private REST API that [nexus.fireworks.ai](https://nexu
 | `GET /v1/accounts/{account}/users?filter=email="…"` | Resolves the member path the seat read needs |
 | `GET /v1/accounts/{account}/nexusPlans` | Active plan tier + billing period |
 | `GET /v1/accounts/{account}/users/{user}/nexusPlanUsage` | `monthly` and 5-hour `rollingWindow` usage percents + reset times |
+| `GET /v1/accounts/{account}/nexusUltrafastStatus` | Ultra-fast availability, active boost window, and banked duration |
 | `POST /v1/accounts/{account}/usageCosts:query` | (Milestone 2) per-day, per-model spend — lags the meters with billing attribution |
 | `POST /v1/accounts/{account}/usageSavings:query` | (Milestone 2) live per-day spend, estimated savings + cache-hit rate |
 
@@ -23,7 +24,7 @@ Auth uses the per-machine key the Nexus desktop app minted at sign-in, stored in
 
 Note: `nexusPlanUsage` exposes **percentages of your plan limits only** — but the savings endpoint does return dollar spend to a member key (see [docs/milestone-2-schema.md](docs/milestone-2-schema.md)). Per-model spend arrives only through `usageCosts:query`, whose attribution **lags the meters** (`INCOMPLETE`, no rows early in a period): while it's pending, the panel shows an attribution-pending note plus a **live daily-spend trend** read from the savings pipeline, and widens the model query to the last 30 days so prior-period rows display as soon as they're attributed. DSH sessions themselves run through Nexus Auto (`api.fireworks.ai/inference/v1`, model `auto`); Fireworks routes server-side and does not echo the routed model id to the client.
 
-The daily-spend trend renders as a **GitHub-style contribution grid** (Sunday-aligned weeks, month labels, Nexus-pink heat levels, Less→More legend) by default, with branded hover tooltips on each day (`Tue, Nov 3 · $4.25`, "no spend" for gaps); the ▦/☰ picker on the section header switches to a per-day table. The choice is a host-side setting persisted at `~/.dsh/nexus-usage-panel.json` and served from `GET/POST /api/dsh-nexus-usage/config` (`{"spendStyle": "grid" | "table"}`, anything else falls back to `grid`).
+The daily-spend trend renders as a **GitHub-style contribution grid** (Sunday-aligned weeks, month labels, Nexus-pink heat levels, Less→More legend) by default, with branded hover tooltips on each day (`Tue, Nov 3 · $4.25`, "no spend" for gaps); the ▦/☰ picker on the section header switches to a per-day table. The choice is a host-side setting persisted at `~/.dsh/fireworks-nexus-provider.json` (the pre-rename `~/.dsh/nexus-usage-panel.json` is read as a fallback, so an upgrade keeps your choices) and served from `GET/POST /api/dsh-fireworks-nexus-provider/config` (`{"spendStyle": "grid" | "table"}`, anything else falls back to `grid`).
 
 ## The composer pill
 
@@ -31,26 +32,28 @@ Besides the settings page, the plugin renders a compact **usage pill in the `con
 
 - **Only for the Nexus model** — the pill follows the session's selected model: it renders only while the `fireworks` provider (Nexus Auto) is in force and disappears as soon as another provider's model is picked, so the dock stays clean for non-Nexus routes. It reads the provider from the shared `modelDirectories` directory (`ctx.inject(["modelDirectories"])` + the slot's `inject(sessionId)`), keeping the last known provider through the host's transient loading/error snapshots so a reconnect does not blink it; if no model directory exists (older host) routing is unknown and the pill keeps its always-on behavior.
 - **Host-chip styling** — 13px tabular text like the other chips under the input, neutral by default (transparent background/border); the Nexus pink tint and outline appear **only on hover, focus, or while expanded**. One tiny bar per quota window (month + session), amber at ≥70% used, red at ≥90% (`--dsw-alias-state-warn-primary` / `--dsw-alias-state-error-primary`).
+- **Chosen speed vs bonus speed** — the selected model's serving tier is the chosen speed (`-fast`, `-ultrafast`, `-flex`, otherwise Standard; Nexus Auto is “Auto routing”). A pinned speed shows as text in the chip. An account-wide Ultra-fast drop from `nexusUltrafastStatus` is labeled **⚡ Bonus** and applies only while Nexus Auto is selected, matching the Nexus CLI's boost scope.
+- **Speed in the model selector** — when the selected Fireworks model has catalog sibling speeds, the composer model menu adds a **Speed** row. Its pane selects the matching provider/model variant through DSH's shared model directory and preserves reasoning effort only when the target variant advertises it.
 - **Click-open detail panel** — a fixed-position popover (the same 264px-wide shell as the host's dock popovers) with a **label/value table**: "This month · 2.6% used", "Month resets · Thu, Dec 3 · in 29d", the session rows likewise, and the plan tier in the header (Fireworks pink accents kept). Click the chip again, press Escape, or click elsewhere to dismiss; the panel flips below the chip when there is no room above.
-- **On by default, switchable off** — the **Composer pill** switch at the bottom of the Nexus Usage settings page hides the pill for the page immediately and persists the choice (`pill` in `~/.dsh/nexus-usage-panel.json`, served by `GET/POST /api/dsh-nexus-usage/config` alongside the spend style).
+- **On by default, switchable off** — the **Composer pill** switch at the bottom of the Nexus Usage settings page hides the pill for the page immediately and persists the choice (`pill` in `~/.dsh/fireworks-nexus-provider.json`, served by `GET/POST /api/dsh-fireworks-nexus-provider/config` alongside the spend style).
 - **Failures are stated, never guessed.** A failing read renders a muted "Nexus usage unavailable" chip whose panel names the reason; a failed *refresh* keeps the last chip on screen.
 - **No polling busywork.** The pill shares the settings card's snapshot and the host's 60-second cache + in-flight dedup, so both surfaces together still cost at most one gateway read per minute; a hidden page polls nothing and resumes on `visibilitychange`. Reset countdowns are display-only, recomputed on a local 30-second clock.
 
-The same `GET /api/dsh-nexus-usage/usage` route serves the pill, the card, and any third-party consumer — the sanitized JSON (percents + reset times, no secrets) is deliberately close to the loopback "linked provider" contract that dsh-subusage already uses for Trae, so upstreaming a `nexus` linked channel there is a small follow-up rather than a rewrite.
+The same `GET /api/dsh-fireworks-nexus-provider/usage` route serves the pill, the card, and any third-party consumer — the sanitized JSON (percents + reset times, no secrets) is deliberately close to the loopback "linked provider" contract that dsh-subusage already uses for Trae, so upstreaming a `nexus` linked channel there is a small follow-up rather than a rewrite.
 
 ## Install
 
 ```sh
 # In a DSH profile (or via the Plugins page):
-pnpm add dsh-nexus-usage-panel
+pnpm add dsh-fireworks-nexus-provider
 ```
 
-Or in the DSH Web GUI: **Plugins → Install**, spec `dsh-nexus-usage-panel`. Then reload; open **Settings → Nexus Usage**.
+Or in the DSH Web GUI: **Plugins → Install**, spec `dsh-fireworks-nexus-provider`. Then reload; open **Settings → Nexus Usage**.
 
 From a clone of `bathyal-tech/dsh-plugins`, run this command at the repository root to install the current source:
 
 ```sh
-dsh plugin --profile desktop add "link:$PWD/plugins/dsh-nexus-usage-panel"
+dsh plugin --profile desktop add "link:$PWD/plugins/dsh-fireworks-nexus-provider"
 ```
 
 The format-1 Discover index lives in [market/index.json](market/index.json). Historical versions retain their original source commits.
@@ -64,7 +67,7 @@ The format-1 Discover index lives in [market/index.json](market/index.json). His
 npm test          # host shaping + client smoke
 ```
 
-Repo layout: `lib/index.js` (host: cordis plugin, serves `/api/dsh-nexus-usage/usage`), `lib/client.js` (browser module: the dashboard card in the `settings.section` slot + the usage pill in the `conversation.composer.dock` slot), `cordis.patch.yml` (bundle row).
+Repo layout: `lib/index.js` (host: cordis plugin, serves `/api/dsh-fireworks-nexus-provider/usage`), `lib/client.js` (browser module: the dashboard card in the `settings.section` slot + the usage pill in the `conversation.composer.dock` slot), `cordis.patch.yml` (bundle row).
 
 ## Roadmap
 

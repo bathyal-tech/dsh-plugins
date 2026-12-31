@@ -8,13 +8,13 @@ import { fileURLToPath } from "node:url"
 const here = dirname(fileURLToPath(import.meta.url))
 const source = await readFile(join(here, "..", "lib", "client.js"), "utf8")
 
-assert.match(source, /window\.__ModuleLoader__\.load\(\{\s*id: "dsh-nexus-usage-panel"/)
+assert.match(source, /window\.__ModuleLoader__\.load\(\{\s*id: "dsh-fireworks-nexus-provider"/)
 assert.match(source, /exports\.apply = apply/)
 assert.match(source, /exports\.inject = inject/)
 assert.match(source, /settings\.section/)
 assert.match(source, /conversation\.composer\.dock/, "the ambient pill registers into the composer dock")
-assert.match(source, /dsh-nexus-usage-panel/)
-assert.match(source, /api\/dsh-nexus-usage\/usage/)
+assert.match(source, /dsh-fireworks-nexus-provider/)
+assert.match(source, /api\/dsh-fireworks-nexus-provider\/usage/)
 
 // The secret must never ship in the client bundle.
 assert.doesNotMatch(source, /Bearer|keychain|find-generic-password/)

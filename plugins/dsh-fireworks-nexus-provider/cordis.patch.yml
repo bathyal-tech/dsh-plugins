@@ -1,0 +1,6 @@
+# Mount the Fireworks Nexus provider plugin as a bundle row. The host half
+# registers the /api/dsh-fireworks-nexus-provider routes; the client half
+# registers a "Nexus Usage" settings section rendering the dashboard card.
+- insert:
+    - id: ui-fireworks-nexus-provider
+      name: 'dsh-fireworks-nexus-provider'

@@ -16,14 +16,14 @@ assert.throws(() => parseVersion("0.3"), "two-part versions rejected")
 assert.throws(() => parseVersion("0.3.0-rc.1"), "prerelease tags rejected (releases are stable triples)")
 assert.throws(() => parseVersion("latest"), "garbage rejected")
 
-assert.equal(tagVersion("dsh-nexus-usage-panel-v0.4.0"), "0.4.0", "annotated release tag accepted")
-assert.equal(tagVersion("dsh-nexus-usage-panel-v0.4.10"), "0.4.10", "multi-digit parts accepted")
+assert.equal(tagVersion("dsh-fireworks-nexus-provider-v0.4.0"), "0.4.0", "annotated release tag accepted")
+assert.equal(tagVersion("dsh-fireworks-nexus-provider-v0.4.10"), "0.4.10", "multi-digit parts accepted")
 assert.equal(tagVersion("v0.4.0"), null, "unscoped tag ignored")
 assert.equal(tagVersion("dsh-worktree-panel-v0.4.0"), null, "other package ignored")
 assert.equal(tagVersion("0.4.0"), null, "missing v prefix rejected")
-assert.equal(tagVersion("dsh-nexus-usage-panel-v0.4"), null, "two-part tag rejected")
-assert.equal(tagVersion("dsh-nexus-usage-panel-v0.4.0-rc.1"), null, "prerelease tag rejected")
-assert.equal(tagVersion("dsh-nexus-usage-panel-vbeta"), null, "non-numeric tag rejected")
+assert.equal(tagVersion("dsh-fireworks-nexus-provider-v0.4"), null, "two-part tag rejected")
+assert.equal(tagVersion("dsh-fireworks-nexus-provider-v0.4.0-rc.1"), null, "prerelease tag rejected")
+assert.equal(tagVersion("dsh-fireworks-nexus-provider-vbeta"), null, "non-numeric tag rejected")
 
 // ---- normalizeRemote -------------------------------------------------------
 
@@ -40,15 +40,15 @@ const market = JSON.parse(await readFile(join(here, "..", "market", "index.json"
 const released = market.plugins[0].versions[0]
 const entry = buildMarketEntry({
 	version: "9.9.9", commit: "abc123", timestamp: 1700000000,
-	sourceUrl: "https://github.com/bathyal-tech/dsh-plugins", sourcePath: "plugins/dsh-nexus-usage-panel", enginesDsh: ">=0.1.1-rc.2 <0.3.0",
+	sourceUrl: "https://github.com/bathyal-tech/dsh-plugins", sourcePath: "plugins/dsh-fireworks-nexus-provider", enginesDsh: ">=0.1.1-rc.2 <0.3.0",
 })
 assert.deepEqual(Object.keys(entry), Object.keys(released), "entry keys match the released shape")
-assert.deepEqual(entry.source, { type: "git", url: "https://github.com/bathyal-tech/dsh-plugins", commit: "abc123", path: "plugins/dsh-nexus-usage-panel" })
+assert.deepEqual(entry.source, { type: "git", url: "https://github.com/bathyal-tech/dsh-plugins", commit: "abc123", path: "plugins/dsh-fireworks-nexus-provider" })
 assert.deepEqual(Object.keys(entry.engines), Object.keys(released.engines), "engines keys match the released shape")
 
 // ---- prependMarketVersion --------------------------------------------------
 
-const withEntry = prependMarketVersion(market, "dsh-nexus-usage-panel", entry)
+const withEntry = prependMarketVersion(market, "dsh-fireworks-nexus-provider", entry)
 assert.equal(withEntry.plugins[0].versions[0].version, "9.9.9", "new entry lands first")
 assert.equal(withEntry.plugins[0].versions[1].version, released.version, "prior entries preserved")
 assert.equal(market.plugins[0].versions[0].version, released.version, "input market untouched")
