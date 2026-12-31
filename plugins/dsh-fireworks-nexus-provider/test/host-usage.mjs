@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { __testing } from "../lib/index.js"
 
-const { currentPlan, seatUsage, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings } = __testing
+const { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings } = __testing
 
 // A pre-discovered identity for pipeline tests: with it, readUsage makes no
 // discovery reads (verifyApiKey / account / users directory) at all.
@@ -28,6 +28,26 @@ assert.equal(seat.monthly.usedPercent, 2.573)
 assert.equal(seat.session.endTime, "d")
 assert.equal(seatUsage(null), null)
 assert.equal(seatUsage({ rollingWindow: { usedPercent: 1 } }), null)
+
+// Ultra-fast mirrors the desktop reader: proto durations, feature gating, and
+// activeWindow timestamps corrected onto the local clock with readTime.
+assert.equal(durationSeconds("18000s"), 18000)
+assert.equal(durationSeconds("1.5s"), 1.5)
+assert.equal(durationSeconds("nonsense"), 0)
+const boostReceivedAt = Date.parse("2026-12-31T12:00:00Z")
+const boost = ultrafastStatus({
+  featureAvailable: true,
+  readTime: "2026-12-31T12:00:02Z",
+  activeWindow: { startTime: "2026-12-31T11:30:00Z", endTime: "2026-12-31T16:00:00Z" },
+  bankedDuration: "300s",
+}, boostReceivedAt)
+assert.deepEqual(boost, {
+  available: true,
+  window: { id: "2026-12-31T11:30:00Z", startTime: "2026-12-31T11:29:58.000Z", endTime: "2026-12-31T15:59:58.000Z" },
+  bankedSeconds: 300,
+})
+assert.deepEqual(ultrafastStatus({ featureAvailable: false }, boostReceivedAt), { available: false })
+assert.deepEqual(ultrafastStatus({ featureAvailable: true }, boostReceivedAt), { available: true, window: null, bankedSeconds: 0 })
 
 // gatewayBase honors the override and strips trailing slashes.
 assert.equal(gatewayBase({}), "https://api.fireworks.ai")
@@ -52,6 +72,12 @@ const savingsResponse = {
 const responses = {
   "accounts/acct/nexusPlans?pageSize=10": { nexusPlans: plans },
   "accounts/acct/users/u1/nexusPlanUsage": { monthly: { usedPercent: 2.5, endTime: "2026-12-03T00:00:00Z" }, rollingWindow: { usedPercent: 12.9, endTime: "2026-11-04T05:17:52Z" } },
+  "accounts/acct/nexusUltrafastStatus": {
+    featureAvailable: true,
+    readTime: "2026-11-04T12:00:00Z",
+    activeWindow: { startTime: "2026-11-04T11:30:00Z", endTime: "2026-11-04T16:00:00Z" },
+    bankedDuration: "300s",
+  },
   "accounts/acct/usageSavings:query": savingsResponse,
 }
 let costCalls = []
@@ -75,6 +101,9 @@ assert.equal(value.ok, true)
 assert.equal(value.plan.tier, "pro")
 assert.equal(value.seat.monthly.usedPercent, 2.5)
 assert.equal(value.seat.session.usedPercent, 12.9)
+assert.equal(value.ultrafast.available, true)
+assert.equal(value.ultrafast.window.endTime, "2026-11-04T16:00:00.000Z")
+assert.equal(value.ultrafast.bankedSeconds, 300)
 assert.equal(value.planError, null)
 assert.equal(value.seatError, null)
 // Milestone 2 reads: the empty period read widened to 30 days, where rows live.
@@ -199,6 +228,31 @@ const enterprise = await readUsage({
 assert.equal(enterprise.plan.tier, "enterprise")
 assert.equal(enterprise.seat, null)
 
+// Ultra-fast's absent-feature answers are not errors and never dim other parts.
+const noBoost = await readUsage({
+  key: "k", identity: knownIdentity,
+  fetch: async (url) => url.endsWith("/nexusUltrafastStatus")
+    ? { ok: false, status: 404, json: async () => ({}) }
+    : { ok: true, json: async () => ({}) },
+})
+assert.deepEqual(noBoost.ultrafast, { available: false })
+
+const noBoostPrecondition = await readUsage({
+  key: "k", identity: knownIdentity,
+  fetch: async (url) => url.endsWith("/nexusUltrafastStatus")
+    ? { ok: false, status: 400, json: async () => ({ code: 9 }) }
+    : { ok: true, json: async () => ({}) },
+})
+assert.deepEqual(noBoostPrecondition.ultrafast, { available: false })
+
+const failedBoost = await readUsage({
+  key: "k", identity: knownIdentity,
+  fetch: async (url) => url.endsWith("/nexusUltrafastStatus")
+    ? { ok: false, status: 500, json: async () => ({}) }
+    : { ok: true, json: async () => ({}) },
+})
+assert.equal(failedBoost.ultrafast.error, "Fireworks answered 500.")
+
 // Identity discovery: verifyApiKey names the account + email in headers (no
 // /v1 prefix), the account read adds the display name, and the users directory
 // resolves the user path — nothing under ~/.nexus is consulted.
@@ -242,6 +296,7 @@ assert.equal(deadIdentity.identityError.status, 401)
 assert.equal(deadIdentity.plan.error, "No Nexus account found on this machine.")
 assert.equal(deadIdentity.breakdown, null)
 assert.equal(deadIdentity.savings, null)
+assert.equal(deadIdentity.ultrafast, null)
 
 // A passed-in identity skips every discovery read, verifyApiKey included.
 let sawDiscovery = false

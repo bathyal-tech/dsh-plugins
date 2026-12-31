@@ -31,6 +31,16 @@ Source: the CLI shipped inside the desktop app (`Nexus.app/Contents/Resources/cl
 - **Usage limits — not Enterprise-only**: `GET accounts/{accountId}/users/{userId}/usageLimits` → 200 on this Pro (`productivityOnly`) account: `effectiveLimit` (Money, $100 `ACCOUNT_DEFAULT`), `enforcementMode` (`BLOCK`), `used` (Money), `exceededUntil`, `limitOverride`. This is the account's **hard spend cap** — the panel's meters are percent-of-plan, but this gives an absolute dollar gauge (used ÷ effectiveLimit) and a "blocked until" state.
 - **`usageCosts:query` groupBy enum (probed)**: `DAY`, `MODEL` accepted; `WEEK` → 400 `invalid value for enum field groupBy`; `USER` with `scope: SELF` → 400 `self_cannot_group_by_user`. So the finest legal splits remain DAY×MODEL; weekly trends must be derived client-side from DAY rows.
 
+## Findings (2026-12-31): Ultra-fast boosts
+
+Source: the Nexus desktop app's shipped `node/signin/ultrafast.mjs` reader (`GetNexusUltrafastStatus`).
+
+- `GET accounts/{accountId}/nexusUltrafastStatus` → `featureAvailable`, `readTime`, `activeWindow: { startTime, endTime }`, and `bankedDuration` (a proto Duration such as `"18000s"`). This is account-scoped; no user path is needed.
+- `featureAvailable: false`, HTTP 404, or gRPC `FAILED_PRECONDITION` (code 9) means the account has no Ultra-fast UI. Other failures keep their own error state and never remove plan or seat data.
+- `activeWindow` is the boost running now. Correct its timestamps onto the local clock by subtracting `readTime - receivedAt`; retain the server's original `startTime` as the stable window id. The composer pill shows **⚡ Ultra-fast** only while that corrected window contains the local display time, and its popover shows the expiry time/countdown.
+- `bankedDuration` is available for a later banked-time display. The endpoint does not expose the banner's speed multiplier, so the pill does not invent an "8×" label.
+- The installed Nexus CLI models selected speed as serving-tier router variants: `-fast`/`-fast-latest`, `-ultrafast`, and `-flex` (`model-specs.mjs`). Its boost-banner policy applies account Ultra-fast drops only to Nexus Auto (`auto` or `auto-*`; `mods/ultrafast-fireworks/hooks/frames.mjs`). The DSH plugin therefore shows pinned speed separately from an active bonus drop.
+
 ## Acceptance
 
 - [x] Identify API + auth source

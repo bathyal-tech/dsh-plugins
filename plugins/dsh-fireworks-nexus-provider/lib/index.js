@@ -147,6 +147,34 @@ export function seatUsage(usage) {
   return { monthly: windowOf(usage.monthly), session: windowOf(usage.rollingWindow) }
 }
 
+/** A proto Duration in JSON ("18000s", "1.5s") as seconds. */
+export function durationSeconds(value) {
+  const match = /^(-?\d+(?:\.\d+)?)s$/.exec(String(value ?? ""))
+  return match ? Number(match[1]) : 0
+}
+
+/**
+ * Ultra-fast's status as the Nexus app reads it. `receivedAt` is the local
+ * receive time; the server's readTime corrects activeWindow for clock skew.
+ */
+export function ultrafastStatus(body, receivedAt) {
+  if (!body?.featureAvailable) return { available: false }
+  const stamp = (value) => (typeof value === "string" ? Date.parse(value) : NaN)
+  const readTime = stamp(body.readTime)
+  const received = Number(receivedAt)
+  const skew = Number.isFinite(readTime) && Number.isFinite(received) ? readTime - received : 0
+  const start = stamp(body.activeWindow?.startTime)
+  const end = stamp(body.activeWindow?.endTime)
+  const window = Number.isFinite(start) && Number.isFinite(end) && end > start
+    ? {
+        id: body.activeWindow.startTime,
+        startTime: new Date(start - skew).toISOString(),
+        endTime: new Date(end - skew).toISOString(),
+      }
+    : null
+  return { available: true, window, bankedSeconds: durationSeconds(body.bankedDuration) }
+}
+
 /** gRPC status code in an error body; 9 = FAILED_PRECONDITION. */
 async function apiError(response) {
   const body = await response.json().catch(() => null)
@@ -347,7 +375,7 @@ export async function readUsage({ key, identity, fetch: fetchImpl = globalThis.f
     return response.json()
   }
 
-  const result = { ok: true, checkedAt: now.toISOString(), identity: null, identityError: null, plan: null, planError: null, seat: null, seatError: null }
+  const result = { ok: true, checkedAt: now.toISOString(), identity: null, identityError: null, plan: null, planError: null, seat: null, seatError: null, ultrafast: null }
 
   // Identity discovery: verifyApiKey names the account + email in headers; the
   // account read adds the display name; the users directory resolves the user
@@ -409,7 +437,19 @@ export async function readUsage({ key, identity, fetch: fetchImpl = globalThis.f
         : Promise.resolve({ error: "No Nexus user path known; sign in with the Nexus app." }))
     : Promise.resolve(null)
 
-  result.seat = await seat
+  // Ultra-fast is account-scoped and independent of the seat meters. The
+  // snapshot's `now` is the receive-time reference, keeping skew correction
+  // deterministic for injected clocks. 404 / FAILED_PRECONDITION means the
+  // account simply doesn't have the feature, not that the usage read failed.
+  const ultrafast = account
+    ? call(`${account}/nexusUltrafastStatus`)
+      .then((body) => ultrafastStatus(body, now.getTime()))
+      .catch((error) => (error?.status === 404 || error?.code === 9 ? { available: false } : failed(error)))
+    : Promise.resolve(null)
+
+  const [seatResult, ultrafastResult] = await Promise.all([seat, ultrafast])
+  result.seat = seatResult
+  result.ultrafast = ultrafastResult
 
   // Milestone 2 reads: per-model/day spend and savings vs the baseline model.
   // Both are optional context; each fails on its own without dimming the meters.
@@ -529,7 +569,7 @@ export function apply(ctx, config) {
           // A stored key can be revoked; forget it (and the identity minted for
           // it) so the next read re-mints from the keychain. A failed part
           // carries the error (and status) in place: plan.error / seat.error.
-          if (value?.plan?.status === 401 || value?.seat?.status === 401 || value?.identityError?.status === 401) {
+          if (value?.plan?.status === 401 || value?.seat?.status === 401 || value?.ultrafast?.status === 401 || value?.identityError?.status === 401) {
             key = undefined
             identity = null
           }
@@ -580,6 +620,6 @@ export function apply(ctx, config) {
   })
 }
 
-const __testing = { currentPlan, seatUsage, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings }
+const __testing = { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings }
 
 export { __testing, API_PREFIX, inject }

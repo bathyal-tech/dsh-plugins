@@ -25,6 +25,11 @@ const USAGE = {
     session: { usedPercent: 12.86, startTime: "2026-11-04T00:17:52Z", endTime: "2026-11-04T05:17:52Z" },
   },
   seatError: null,
+  ultrafast: {
+    available: true,
+    window: { id: "2026-11-04T00:00:00Z", startTime: "2026-11-04T00:00:00Z", endTime: "2026-11-04T04:00:00Z" },
+    bankedSeconds: 300,
+  },
   breakdown: {
     currency: "USD", total: 1.5, completeness: "COMPLETE",
     models: [{ model: "accounts/fireworks/models/glm-5p3", total: 1 }, { model: "accounts/fireworks/models/kimi-k2p5", total: 0.5 }],
@@ -86,7 +91,10 @@ const fakeReact = {
   },
 }
 
-const fakeJsx = { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
+const fakeJsx = {
+  jsx: (type, props, key) => ({ type, props: props ?? {}, key }),
+  jsxs: (type, props, key) => ({ type, props: props ?? {}, key }),
+}
 
 const fakeRequire = (name) => {
   if (name === "react") return fakeReact
@@ -111,10 +119,21 @@ assert.deepEqual(mod.inject, ["slots"])
 let Component = null
 let PillComponent = null
 let pillInject = null
+let SpeedOptionComponent = null
+let SpeedPaneComponent = null
+let speedOptionInject = null
+let speedPaneInject = null
+const speedSelections = []
 // Minimal model-directory store: the pill derives the selected provider from
 // it and stays hidden for non-Nexus routes.
 const makeModelStore = (provider) => {
-  let snapshot = { status: "ready", current: provider ? { provider, model: "auto" } : null, groups: [], failures: [], pending: null }
+  const groups = [{ id: "fireworks", models: [
+    { id: "auto", name: "Nexus Auto" },
+    { id: "glm-5p3-flash", name: "GLM 5.3 Flash", reasoning: { efforts: [{ id: "high" }] } },
+    { id: "glm-5p3-flash-ultrafast", name: "GLM 5.3 Flash Ultra-fast", reasoning: { efforts: [{ id: "high" }] } },
+    { id: "glm-5p3-flash-flex", name: "GLM 5.3 Flash Flex", reasoning: { efforts: [] } },
+  ] }]
+  let snapshot = { status: "ready", current: provider ? { provider, model: "auto" } : null, groups, failures: [], pending: null }
   const listeners = new Set()
   return {
     getStore: () => ({
@@ -123,6 +142,10 @@ const makeModelStore = (provider) => {
     }),
     setProvider(next) {
       snapshot = { ...snapshot, current: next ? { provider: next, model: "auto" } : null }
+      for (const fn of listeners) fn()
+    },
+    setModel(model, reasoningEffort) {
+      snapshot = { ...snapshot, current: { provider: "fireworks", model, ...(reasoningEffort ? { reasoningEffort } : {}) } }
       for (const fn of listeners) fn()
     },
   }
@@ -136,19 +159,26 @@ const ctx = {
       modelDirectories: {
         directoryFor(sessionId) {
           if (!modelStores.has(sessionId)) modelStores.set(sessionId, makeModelStore("fireworks"))
-          return { store: modelStores.get(sessionId).getStore() }
+          return {
+            store: modelStores.get(sessionId).getStore(),
+            select: async (selection) => {
+              speedSelections.push(selection)
+              modelStores.get(sessionId).setModel(selection.model, selection.reasoningEffort)
+              return { ok: true }
+            },
+          }
         },
       },
     })
   },
   slots: {
     inject(name, fn) {
-      assert.ok(name === "settings.section" || name === "conversation.composer.dock",
+      assert.ok(["settings.section", "conversation.composer.dock", "conversation.input.model.options", "conversation.input.model.pane"].includes(name),
         `unexpected slot injection ${name}`)
       fn()
     },
     register(props, component) {
-      assert.equal(props.id, "dsh-fireworks-nexus-provider", "registrations carry the plugin id")
+      if (props.name !== "conversation.input.model.pane") assert.ok(String(props.id).startsWith("dsh-fireworks-nexus-provider"), "registrations carry the plugin id")
       if (props.name === "settings.section") {
         assert.equal(props.order, 40, "settings card keeps its pinned order")
         Component = component
@@ -157,6 +187,14 @@ const ctx = {
         assert.equal(typeof props.inject, "function", "the pill resolves the session model directory")
         pillInject = props.inject("session-1")
         PillComponent = component
+      } else if (props.name === "conversation.input.model.options") {
+        assert.equal(props.id, "dsh-fireworks-nexus-provider.speed")
+        speedOptionInject = props.inject("session-1")
+        SpeedOptionComponent = component
+      } else if (props.name === "conversation.input.model.pane") {
+        assert.equal(props.key, "nexus-speed")
+        speedPaneInject = props.inject("session-1")
+        SpeedPaneComponent = component
       } else {
         assert.fail(`unexpected slot registration ${props.name}`)
       }
@@ -167,6 +205,7 @@ mod.apply(ctx)
 assert.ok(Component, "a component was registered")
 assert.ok(PillComponent, "the composer-dock pill was registered")
 assert.ok(pillInject?.modelStore, "the pill receives the model store")
+assert.ok(SpeedOptionComponent && SpeedPaneComponent, "the model menu receives a Speed row and pane")
 
 // ---- render with the fake fetch -------------------------------------------
 
@@ -472,6 +511,46 @@ pillText = pillStrings.join(" ")
 assert.ok(pillText.includes("in 29d"), `monthly countdown rendered (got: ${pillText})`)
 assert.ok(pillText.includes("in 4h 18m"), `session countdown rendered (got: ${pillText})`)
 assert.ok(chip.props["aria-label"].includes("resets in 29d"), "aria label carries the countdown")
+assert.ok(pillText.includes("Bonus"), "the active Ultra-fast boost renders in the pill")
+assert.ok(pillText.includes("Chosen speed") && pillText.includes("Auto routing"), "the panel separates chosen Auto routing")
+assert.ok(pillText.includes("Bonus Ultra-fast"), "the panel labels the account drop as bonus speed")
+assert.ok(pillText.includes("Active · until"), "the boost expiry renders in the detail panel")
+assert.ok(pillText.includes("in 3h 0m"), "the boost countdown uses the pill display clock")
+assert.ok(chip.props["aria-label"].includes("Speed Auto; Bonus Ultra-fast active, ends in 3h 0m"), "chosen and bonus speed are exposed separately")
+const boostBadge = findByClass(lastTree, "dsh-nexus-ultrafast")
+assert.equal(boostBadge.props.style.color, "var(--dsw-alias-label-primary, inherit)", "boost text follows the active theme")
+assert.equal(boostBadge.props.children[1].props.style.color, "#ec4899", "only the lightning glyph carries the Nexus accent")
+const timer = findByClass(lastTree, "dsh-nexus-bonus-timer")
+assert.ok(timer, "the bonus carries a ring timer")
+assert.equal(timer.props.strokeWidth, 2, "the timer matches the usage ring outline")
+assert.equal(timer.props.r, 5.5, "the timer matches the usage ring size")
+assert.ok(timer.props.strokeDasharray.startsWith(`${2 * Math.PI * 5.5 * 0.75} `), `timer shows 75% left (got ${timer.props.strokeDasharray})`)
+assert.equal(mod.__testing.ultrafastRemainingFraction(USAGE.ultrafast.window, new Date("2026-11-04T04:00:00Z")), 0)
+
+// Expired and merely available (not active) boosts leave the pill unchanged.
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, ultrafast: { available: true, window: null, bankedSeconds: 300 } }, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+assert.ok(!pillStrings.join(" ").includes("Bonus"), "an available but inactive boost is not shown")
+
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, ultrafast: { available: true, window: { ...USAGE.ultrafast.window, endTime: "2026-11-04T00:30:00Z" } } }, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+assert.ok(!pillStrings.join(" ").includes("Bonus"), "an expired boost disappears without waiting for a refresh")
+
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, ultrafast: { ...USAGE.ultrafast, window: { ...USAGE.ultrafast.window, endTime: new Date(PILL_NOW.getTime() + 30_000).toISOString() } } }, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+assert.ok(pillStrings.join(" ").includes("Bonus"), "the boost stays visible through its last minute")
+chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.ok(chip.props["aria-label"].includes("Bonus Ultra-fast active, ends in <1m"), "the final minute is not announced as ending now")
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+assert.ok(pillStrings.join(" ").includes("in <1m"), "the final-minute countdown does not say now while active")
 
 // Thresholds: 75.4% monthly → warn tone, 93.2% session → limit tone.
 resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, seat: {
@@ -521,8 +600,25 @@ const walkRings = (node) => {
 walkRings(lastTree)
 assert.ok(ringDashes.every((dash) => typeof dash === "string" && dash.endsWith("34.55751918948772")), `rings draw a real fraction (got: ${ringDashes.join(" | ")})`)
 
-// A failed read is "unavailable" with the reason — never guessed as plentiful.
-resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, plan: { error: "No Nexus account found on this machine." }, seat: null }, error: null, now: PILL_NOW })
+// An active boost remains useful even if the plan/seat parts fail.
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, plan: { error: "Plan read failed." }, seat: null }, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Bonus") && !pillText.includes("unavailable"), "an active boost survives failed usage parts")
+chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.ok(chip.props["aria-label"].includes("Nexus usage unavailable: Plan read failed.; Speed Auto; Bonus Ultra-fast active"), "assistive technology hears both the boost and the failed usage read")
+chip.props.onClick()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Unavailable") && pillText.includes("Plan read failed."), "the boost popover still names the failed usage read")
+assert.ok(!pillText.includes("Not offered on this plan"), "a failed plan is not misreported as an active plan without seat usage")
+
+// Without an active boost, a failed read is "unavailable" with the reason —
+// never guessed as plentiful.
+resetHooks({ loading: false, refreshing: false, usage: { ...USAGE, plan: { error: "No Nexus account found on this machine." }, seat: null, ultrafast: null }, error: null, now: PILL_NOW })
 renderPill()
 pillStrings = []
 walk(lastTree, pillStrings)
@@ -558,6 +654,51 @@ sessionStore.setProvider("fireworks")
 resetHooks()
 renderPill()
 assert.ok(findByClass(lastTree, "dsh-nexus-pill"), "switching back to the Nexus model restores the pill")
+
+// ---- Speed selector ------------------------------------------------------------
+const { speedTierOf, speedChoices, speedSelection } = mod.__testing
+assert.equal(speedTierOf("auto"), "auto")
+assert.equal(speedTierOf("kimi-fast-latest"), "fast")
+assert.equal(speedTierOf("glm-5p3-flash-ultrafast"), "ultrafast")
+assert.equal(speedTierOf("glm-5p3-flash-flex"), "flex")
+sessionStore.setModel("glm-5p3-flash", "high")
+const speedSnapshot = speedOptionInject.modelStore.getSnapshot()
+assert.deepEqual(speedChoices(speedSnapshot).map((choice) => choice.label), ["Standard", "Ultra-fast", "Flex"])
+assert.deepEqual(speedSelection(speedSnapshot, speedChoices(speedSnapshot)[1].model), { provider: "fireworks", model: "glm-5p3-flash-ultrafast", reasoningEffort: "high" })
+assert.deepEqual(speedSelection(speedSnapshot, speedChoices(speedSnapshot)[2].model), { provider: "fireworks", model: "glm-5p3-flash-flex" }, "unsupported effort is dropped")
+
+let openedPane = null
+resetHooks()
+effectRan = false
+const speedRow = SpeedOptionComponent({ ...speedOptionInject, locked: false, openPane: (pane) => { openedPane = pane } })
+assert.equal(speedRow.props["data-model-menu-pane"], "nexus-speed")
+assert.equal(speedRow.props.role, "menuitem")
+assert.ok(JSON.stringify(speedRow).includes("Standard"), "the root row shows the selected speed")
+speedRow.props.onClick()
+assert.deepEqual(openedPane, { key: "nexus-speed", title: "Speed" })
+
+let dismissed = false
+resetHooks()
+effectRan = false
+const speedPane = SpeedPaneComponent({ ...speedPaneInject, locked: false, dismiss: () => { dismissed = true }, reportFailure: assert.fail })
+const ultraButton = speedPane.props.children.find((child) => child.key === "ultrafast")
+assert.equal(ultraButton.props.role, "menuitemradio")
+ultraButton.props.onClick()
+await new Promise((resolve) => setTimeout(resolve, 0))
+assert.deepEqual(speedSelections.at(-1), { provider: "fireworks", model: "glm-5p3-flash-ultrafast", reasoningEffort: "high" })
+assert.equal(dismissed, true, "a successful speed choice closes the model menu")
+
+// A pinned Ultra-fast model is the chosen speed, while account bonus drops apply only to Auto.
+rerender = renderPill
+resetHooks({ loading: false, refreshing: false, usage: USAGE, error: null, now: PILL_NOW })
+renderPill()
+pillStrings = []
+walk(lastTree, pillStrings)
+pillText = pillStrings.join(" ")
+assert.ok(pillText.includes("Ultra-fast") && !pillText.includes("Bonus"), "pinned Ultra-fast is not confused with bonus speed")
+chip = findByClass(lastTree, "dsh-nexus-pill")
+assert.ok(chip.props["aria-label"].includes("Speed Ultra-fast"))
+assert.ok(!chip.props["aria-label"].includes("Bonus"))
 
 mod.__testing.clearUsageCache()
 globalThis.fetch = baseFetch
