@@ -1,6 +1,13 @@
 {
   "meta": {
     "title": "Worktree panel",
-    "description": "Groups the sidebar's workspaces as project → git worktree → sessions, and adds creating a branch with its worktree, opening it as a workspace, and cleaning it up. Replaces the built-in workspace list while enabled. Supports DSH 0.1–0.2 only."
-  }
+    "description": "Groups the sidebar's workspaces as project → git worktree → sessions, highlights the worktree holding the current session, and marks worktree-backed session rows. Read-only: worktree management belongs to DSH's built-in Change requests & worktrees plugin."
+  },
+  "main": "Main worktree",
+  "current": "Current",
+  "clean": "Clean",
+  "dirty": "Modified",
+  "worktree": "Worktree",
+  "worktreeBranch": "Worktree: {branch}",
+  "unavailable": "Worktree topology is unavailable; session indicators still reflect the built-in worktree state."
 }

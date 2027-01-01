@@ -1,6 +1,13 @@
 {
   "meta": {
     "title": "Worktree 面板",
-    "description": "将侧边栏工作区按 项目 → git worktree → 会话 分组，并支持创建分支及其 worktree、将其作为工作区打开以及清理。启用时替换内置工作区列表。仅支持 DSH 0.1–0.2。"
-  }
+    "description": "将侧边栏工作区按 项目 → git worktree → 会话 分组，高亮当前会话所在的 worktree，并为 worktree 中的会话行添加标记。只读展示：worktree 管理由 DSH 内置的 Change requests & worktrees 插件负责。"
+  },
+  "main": "主工作树",
+  "current": "当前",
+  "clean": "干净",
+  "dirty": "有改动",
+  "worktree": "Worktree",
+  "worktreeBranch": "Worktree：{branch}",
+  "unavailable": "无法读取 worktree 目录；会话指示仍使用内置 worktree 状态。"
 }

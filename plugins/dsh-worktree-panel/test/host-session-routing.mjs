@@ -2,60 +2,96 @@ import assert from "node:assert/strict"
 import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { __testing } from "../lib/index.js"
+import { __testing, apply } from "../lib/index.js"
 
-const { assignSessionsToRoots, sessionMap } = __testing
-const root = await mkdtemp(join(tmpdir(), "dsh-wtp-routing-"))
+const { buildTree, parseWorktrees, treeRoute } = __testing
+const root = await mkdtemp(join(tmpdir(), "dsh-wtp-tree-"))
 const main = join(root, "repo")
-const nested = join(main, ".dsh", "workspaces", "feature")
-const globalWt = join(root, "global", "repo", "bugfix")
-await mkdir(nested, { recursive: true })
-await mkdir(globalWt, { recursive: true })
+const linked = join(main, ".agents", "worktrees", "dsh-feature")
+const plain = join(root, "notes")
+await mkdir(linked, { recursive: true })
+await mkdir(plain, { recursive: true })
+const linkedReal = await realpath(linked)
 
 try {
-  const routed = assignSessionsToRoots(new Map([
-    [join(main, "src"), [{ id: "main" }]],
-    [nested, [{ id: "nested" }]],
-    [join(nested, "src"), [{ id: "nested-child" }]],
-    [join(globalWt, "src"), [{ id: "global" }]],
-  ]), [
-    { id: "main", key: main },
-    { id: "nested", key: nested },
-    { id: "global", key: globalWt },
-  ])
-  assert.deepEqual(routed.get("main").map((s) => s.id), ["main"])
-  assert.deepEqual(routed.get("nested").map((s) => s.id), ["nested", "nested-child"])
-  assert.deepEqual(routed.get("global").map((s) => s.id), ["global"])
+  const parsed = parseWorktrees([
+    `worktree ${main}`,
+    "HEAD 1111111111111111111111111111111111111111",
+    "branch refs/heads/main",
+    "",
+    `worktree ${linked}`,
+    "HEAD 2222222222222222222222222222222222222222",
+    "branch refs/heads/dsh-feature",
+    "",
+  ].join("\n"))
+  assert.equal(parsed.length, 2)
+  assert.equal(parsed[0].branch, "main")
+  assert.equal(parsed[1].path, linked)
+  assert.equal(parseWorktrees("worktree /tmp/detached\ndetached\n")[0].detached, true)
 
+  const calls = []
+  const porcelain = [
+    `worktree ${main}`,
+    "HEAD 1111111111111111111111111111111111111111",
+    "branch refs/heads/main",
+    "",
+    `worktree ${linked}`,
+    "HEAD 2222222222222222222222222222222222222222",
+    "branch refs/heads/dsh-feature",
+    "",
+  ].join("\n")
+  const runGit = async (args, cwd) => {
+    calls.push({ args, cwd })
+    if (cwd === plain) return { ok: false, error: "not git" }
+    if (args[0] === "worktree") return { ok: true, out: porcelain }
+    if (args[0] === "status") return { ok: true, out: cwd === linkedReal ? " M file.js\n?? new.txt" : "" }
+    throw new Error(`unexpected git command: ${args.join(" ")}`)
+  }
   const ctx = {
-    sessions: {
+    workspaceRegistry: {
       list: () => [
-        { id: "live", header: { cwd: nested } },
-        { id: "live-subagent", header: { cwd: nested, origin: "subagent" } },
+        { id: "ws-main", path: main, title: "Repo" },
+        { id: "ws-linked", path: linked, title: "Legacy linked workspace" },
+        { id: "ws-plain", path: plain, title: "Notes" },
       ],
     },
-    workspaceRegistry: { get: () => undefined },
-    get: (name) => {
-      if (name === "agents") return { get: (id) => id === "live" ? { status: "running" } : undefined }
-      if (name === "sessionPersistence") return {
-        list: async () => [
-          { id: "live", cwd: nested },
-          { id: "cold", cwd: nested },
-          { id: "cold-subagent", cwd: nested, origin: "subagent" },
-        ],
-      }
-      return undefined
-    },
   }
-  const mapped = await sessionMap(ctx)
-  assert.equal(mapped.byId.get("live")?.running, true)
-  assert.equal(mapped.byId.has("cold"), true)
-  assert.equal(mapped.byId.has("live-subagent"), false)
-  assert.equal(mapped.byId.has("cold-subagent"), false)
-  const nestedKey = await realpath(nested)
-  assert.deepEqual((mapped.byCwd.get(nestedKey) ?? []).map((s) => s.id), ["live", "cold"])
+  const tree = await buildTree(ctx, runGit)
+  assert.equal(tree.repos.length, 1)
+  assert.equal(tree.repos[0].workspaceId, "ws-main")
+  assert.equal(tree.repos[0].branch, "main")
+  assert.equal(tree.repos[0].dirty, 0)
+  assert.equal(tree.repos[0].worktrees.length, 1)
+  assert.deepEqual(tree.repos[0].worktrees[0], {
+    name: "dsh-feature",
+    path: linkedReal,
+    branch: "dsh-feature",
+    detached: false,
+    dirty: 2,
+    workspaceId: "ws-linked",
+  })
+  assert.ok(calls.every((call) => call.args[0] === "worktree" || call.args[0] === "status"))
+
+  const routes = []
+  const routeCtx = {
+    ...ctx,
+    effect: (callback) => callback(),
+    webServer: { register: (route) => { routes.push(route); return () => {} } },
+  }
+  apply(routeCtx)
+  assert.deepEqual(routes.map((route) => route.path), ["/api/dsh-worktree/tree"])
+
+  const response = {
+    status: null,
+    payload: null,
+    writeHead(code) { this.status = code },
+    end(payload) { this.payload = JSON.parse(payload) },
+  }
+  await treeRoute(ctx).handler({ method: "POST" }, response)
+  assert.equal(response.status, 405)
+  assert.equal(response.payload.error, "Method not allowed")
 } finally {
   await rm(root, { recursive: true, force: true })
 }
 
-console.log("host session routing test OK: cold sessions survive and nested worktrees own their sessions")
+console.log("host topology test OK: read-only Git worktrees, legacy workspace folding, and no mutation routes")

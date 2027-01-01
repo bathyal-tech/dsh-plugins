@@ -8,7 +8,7 @@ Each directory under `plugins/` is an independent dsh package.
 | [Fireworks Auto Review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset |
 | [Nexus Usage](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan and usage dashboard |
 | [Warp Subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage and an optional Oz provider |
-| [Worktree Panel](plugins/dsh-worktree-panel) | Git worktree management in the desktop sidebar |
+| [Worktree Panel](plugins/dsh-worktree-panel) | Read-only worktree tree and current-worktree indicator in the sidebar |
 
 ## Install
 
