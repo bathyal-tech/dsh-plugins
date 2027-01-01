@@ -41,6 +41,16 @@ Source: the Nexus desktop app's shipped `node/signin/ultrafast.mjs` reader (`Get
 - `bankedDuration` is available for a later banked-time display. The endpoint does not expose the banner's speed multiplier, so the pill does not invent an "8×" label.
 - The installed Nexus CLI models selected speed as serving-tier router variants: `-fast`/`-fast-latest`, `-ultrafast`, and `-flex` (`model-specs.mjs`). Its boost-banner policy applies account Ultra-fast drops only to Nexus Auto (`auto` or `auto-*`; `mods/ultrafast-fireworks/hooks/frames.mjs`). The DSH plugin therefore shows pinned speed separately from an active bonus drop.
 
+## Findings (2026-12-31): website Analytics tabs
+
+Source: static inspection of the shipped Nexus desktop app/CLI and the public JavaScript chunks for `nexus.fireworks.ai/nexus/usage`. No authenticated website or live gateway probe was used for this pass.
+
+- The website's Usage, Cost, Requests, and Tokens pages call its own Next.js BFF routes: `/api/analytic/account-usage-data`, `/api/analytic/account-usage-filter`, `/api/analytic/metrics-batch`, `/api/analytic/usage-costs`, `/api/analytic/savings`, and `/api/analytic/routing`. Those routes use the website's session cookie, not the Nexus key. `/nexus/usage` redirects to `/login` without that session, so their private request/response schemas are not available to this plugin.
+- The gateway still exposes no request or exact token stream. `usageCosts:query` rows carry Money subtotals only. The plugin therefore returns an explicit per-view error for Requests rather than fabricating zeroes.
+- The plugin's `analytics` part reuses the existing `usageCosts:query` DAY+MODEL rows behind the spend breakdown; it does not issue a second cost query. Usage and Cost both visualize that billed spend series. The part carries the same `startTime`, `endTime`, `completeness`, and `widened` values as the selected breakdown window.
+- Tokens are estimated, not measured: for each billed model/day, `spend ÷ ((uncached-input $/1M + output $/1M) ÷ 2) × 1M`, assuming a 1:1 input:output mix. Rates come from the paged `GET /v1/serverless/models?use_cases=coding&pageSize=100` catalog (`data[]`, `nextPageToken`, `pricing[]`); model `name`, `id`, `usage_identifier`, and `aliases` all resolve to the rate. Unpriced models are excluded and listed in `unrated`. A catalog failure or no priced rows fails only the Tokens view, leaving Cost and the Overview intact.
+- A failed `usageCosts` read fails the Analytics part as a whole with the same sanitized error/status as the breakdown. A 401 in breakdown or analytics invalidates the cached key and identity just like the plan/seat reads.
+
 ## Acceptance
 
 - [x] Identify API + auth source

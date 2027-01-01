@@ -229,6 +229,84 @@ export function spendSummary(rows, { completeness = null, widened = false } = {}
   }
 }
 
+/** Day × model series shared by the Analytics cost and token-estimate views. */
+export function seriesSummary(rows, valueOf = (row) => moneyValue(row?.subtotal)) {
+  const totals = {}
+  const daily = {}
+  let currency = "USD"
+  for (const row of rows ?? []) {
+    const total = Number(valueOf(row)) || 0
+    if (!total) continue
+    const model = row?.dimensions?.model || "other"
+    currency = row?.subtotal?.currencyCode || currency
+    totals[model] = (totals[model] ?? 0) + total
+    const stamp = row?.dimensions?.startTime
+    const parsed = stamp ? new Date(stamp) : null
+    if (!parsed || !Number.isFinite(parsed.getTime())) continue
+    const date = parsed.toISOString().slice(0, 10)
+    const day = daily[date] ?? (daily[date] = { total: 0, models: {} })
+    day.total += total
+    day.models[model] = (day.models[model] ?? 0) + total
+  }
+  return {
+    currency,
+    total: Object.values(totals).reduce((sum, value) => sum + value, 0),
+    models: Object.entries(totals).sort(([, a], [, b]) => b - a).map(([model, total]) => ({ model, total })),
+    days: Object.entries(daily).sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => ({
+      date,
+      total: day.total,
+      models: Object.entries(day.models).sort(([, a], [, b]) => b - a).map(([model, total]) => ({ model, total })),
+    })),
+  }
+}
+
+/**
+ * Catalog model ids/aliases → blended dollars per 1M tokens. The estimate
+ * assumes a 1:1 uncached-input:output mix; it is not a measured token count.
+ */
+export function catalogRates(rows) {
+  const rates = {}
+  for (const row of rows ?? []) {
+    let input
+    let output
+    for (const price of row?.pricing ?? []) {
+      const amount = typeof price?.amount === "object" ? moneyValue(price.amount) : Number(price?.amount)
+      if (!Number.isFinite(amount) || amount < 0) continue
+      const sku = String(price?.sku ?? "")
+      if (/^LLM input tokens \(uncached\)$/i.test(sku)) input = amount
+      else if (/^LLM input tokens \(cached\)$/i.test(sku) && input == null) input = amount
+      else if (/^LLM output tokens$/i.test(sku)) output = amount
+    }
+    if (!Number.isFinite(input) || !Number.isFinite(output) || input + output <= 0) continue
+    const rate = (input + output) / 2
+    for (const id of [row?.name, row?.id, row?.usage_identifier, ...(Array.isArray(row?.aliases) ? row.aliases : [])]) {
+      if (typeof id !== "string" || !id) continue
+      rates[id] = rate
+      rates[id.split("/").pop()] = rate
+    }
+  }
+  return rates
+}
+
+/** Estimated token series from billed rows; unrated models are disclosed. */
+export function estimatedTokens(rows, rates) {
+  const unrated = new Set()
+  const rated = []
+  for (const row of rows ?? []) {
+    const model = row?.dimensions?.model || "other"
+    const spend = moneyValue(row?.subtotal)
+    if (!spend) continue
+    const rate = Number(rates?.[model] ?? rates?.[model.split("/").pop()])
+    if (!Number.isFinite(rate) || rate <= 0) {
+      unrated.add(model)
+      continue
+    }
+    rated.push({ dimensions: row.dimensions, tokenCount: (spend / rate) * 1e6 })
+  }
+  const { currency: _currency, ...series } = seriesSummary(rated, (row) => row.tokenCount)
+  return { ...series, unit: "tokens", estimated: true, unrated: [...unrated].sort() }
+}
+
 /**
  * usageSavings DAY rows (the pipeline that is current while usageCosts
  * attribution lags) reduced to per-day actual spend. Rows carry no model
@@ -454,6 +532,7 @@ export async function readUsage({ key, identity, fetch: fetchImpl = globalThis.f
   // Milestone 2 reads: per-model/day spend and savings vs the baseline model.
   // Both are optional context; each fails on its own without dimming the meters.
   const range = spendRange(result.plan && !result.plan.error ? result.plan : null, now)
+  let analyticsRows = []
 
   result.breakdown = account
     ? await (async () => {
@@ -475,6 +554,7 @@ export async function readUsage({ key, identity, fetch: fetchImpl = globalThis.f
         }
 
         const period = await query(range.start)
+        analyticsRows = period.rows
         let summary = spendSummary(period.rows, { completeness: period.completeness })
         // Attribution lags the meters (INCOMPLETE with no rows early in a
         // period), so an empty period read is retried once over a wider
@@ -483,12 +563,70 @@ export async function readUsage({ key, identity, fetch: fetchImpl = globalThis.f
           try {
             const wide = await query(new Date(now.getTime() - 30 * 86_400_000))
             const wideSummary = spendSummary(wide.rows, { completeness: wide.completeness, widened: true })
-            if (wideSummary.models.length) summary = wideSummary
+            if (wideSummary.models.length) {
+              summary = wideSummary
+              analyticsRows = wide.rows
+            }
           } catch {} // keep the empty period summary rather than failing the part
         }
         return summary
       })().catch(failed)
     : null
+
+  // Analytics reuses the exact DAY+MODEL rows behind the spend breakdown. The
+  // website's own BFF routes need a browser session and cannot be called with
+  // this key. Requests are not exposed by the gateway; tokens are explicitly
+  // estimated from spend and the public model catalog's blended token rate.
+  if (!account) {
+    result.analytics = null
+  } else {
+    const analyticsBase = {
+      startTime: (result.breakdown?.widened ? new Date(now.getTime() - 30 * 86_400_000) : range.start).toISOString(),
+      endTime: now.toISOString(),
+      timeZone: "UTC",
+      scope: "SELF",
+      groupBy: ["DAY", "MODEL"],
+      completeness: result.breakdown?.completeness ?? null,
+      widened: result.breakdown?.widened ?? false,
+    }
+    if (result.breakdown?.error) {
+      result.analytics = {
+        ...analyticsBase,
+        error: result.breakdown.error,
+        ...(result.breakdown.status ? { status: result.breakdown.status } : {}),
+      }
+    } else {
+      const cost = seriesSummary(analyticsRows)
+      let tokens
+      if (!cost.models.length) {
+        tokens = { error: "No billed model usage is available for token estimates." }
+      } else {
+        try {
+          const catalog = []
+          let pageToken = ""
+          for (let page = 0; page < 5; page += 1) {
+            const query = `serverless/models?use_cases=coding&pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`
+            const body = await call(query)
+            catalog.push(...(body.data ?? body.models ?? []))
+            pageToken = body.nextPageToken ?? ""
+            if (!pageToken) break
+          }
+          tokens = estimatedTokens(analyticsRows, catalogRates(catalog))
+          if (!tokens.models.length) tokens = { error: "No catalog pricing is available for the models in this period." }
+        } catch (error) {
+          tokens = failed(error)
+        }
+      }
+      result.analytics = {
+        ...analyticsBase,
+        views: {
+          cost,
+          tokens,
+          requests: { error: "Fireworks doesn't expose request counts; the gateway reports spend only." },
+        },
+      }
+    }
+  }
 
   const savingsStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const savingsEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
@@ -569,7 +707,7 @@ export function apply(ctx, config) {
           // A stored key can be revoked; forget it (and the identity minted for
           // it) so the next read re-mints from the keychain. A failed part
           // carries the error (and status) in place: plan.error / seat.error.
-          if (value?.plan?.status === 401 || value?.seat?.status === 401 || value?.ultrafast?.status === 401 || value?.identityError?.status === 401) {
+          if (value?.plan?.status === 401 || value?.seat?.status === 401 || value?.ultrafast?.status === 401 || value?.identityError?.status === 401 || value?.breakdown?.status === 401 || value?.analytics?.status === 401 || value?.analytics?.views?.tokens?.status === 401) {
             key = undefined
             identity = null
           }
@@ -620,6 +758,6 @@ export function apply(ctx, config) {
   })
 }
 
-const __testing = { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings }
+const __testing = { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, seriesSummary, catalogRates, estimatedTokens, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings }
 
 export { __testing, API_PREFIX, inject }

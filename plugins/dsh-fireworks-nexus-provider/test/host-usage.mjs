@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { __testing } from "../lib/index.js"
 
-const { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings } = __testing
+const { currentPlan, seatUsage, durationSeconds, ultrafastStatus, gatewayBase, verifyApiKey, identityFromHeaders, accountIdentity, userPathFromDirectory, readUsage, spendSummary, seriesSummary, catalogRates, estimatedTokens, spendDays, savingsModelName, savingsStatus, spendRange, moneyValue, spendStyleValue, pillValue, readSettings, writeSettings } = __testing
 
 // A pre-discovered identity for pipeline tests: with it, readUsage makes no
 // discovery reads (verifyApiKey / account / users directory) at all.
@@ -69,6 +69,10 @@ const savingsResponse = {
   ],
   total: { actualTotalCost: { currencyCode: "USD", units: "1", nanos: 5e8 }, baselineCost: { currencyCode: "USD", units: "3", nanos: 0 }, estimatedSavings: { currencyCode: "USD", units: "1", nanos: 5e8 }, estimatedSavingsFraction: 0.5, cacheHitRateFraction: 0.25 },
 }
+const catalogRows = [
+  { name: "accounts/fireworks/models/glm-5p3", aliases: ["glm-5p3-latest"], pricing: [{ sku: "LLM input tokens (uncached)", amount: "1" }, { sku: "LLM output tokens", amount: { units: "3", nanos: 0 } }] },
+  { name: "accounts/fireworks/models/kimi-k2p5", pricing: [{ sku: "LLM input tokens (uncached)", amount: "0.5" }, { sku: "LLM output tokens", amount: "1.5" }] },
+]
 const responses = {
   "accounts/acct/nexusPlans?pageSize=10": { nexusPlans: plans },
   "accounts/acct/users/u1/nexusPlanUsage": { monthly: { usedPercent: 2.5, endTime: "2026-12-03T00:00:00Z" }, rollingWindow: { usedPercent: 12.9, endTime: "2026-11-04T05:17:52Z" } },
@@ -79,6 +83,7 @@ const responses = {
     bankedDuration: "300s",
   },
   "accounts/acct/usageSavings:query": savingsResponse,
+  "serverless/models?use_cases=coding&pageSize=100": { data: catalogRows, nextPageToken: "" },
 }
 let costCalls = []
 const value = await readUsage({
@@ -116,6 +121,21 @@ assert.equal(value.breakdown.models[0].total, 1)
 assert.equal(value.breakdown.completeness, "INCOMPLETE")
 assert.equal(value.breakdown.widened, true)
 assert.deepEqual(value.breakdown.days.map((d) => d.date), ["2026-10-28", "2026-11-04"])
+assert.equal(value.analytics.scope, "SELF")
+assert.equal(value.analytics.timeZone, "UTC")
+assert.equal(value.analytics.endTime, "2026-11-04T12:00:00.000Z")
+assert.ok(value.analytics.startTime.startsWith("2026-10-05"), "analytics uses the same widened window as the breakdown")
+assert.equal(value.analytics.widened, true)
+assert.equal(value.analytics.views.cost.total, 1.5)
+assert.deepEqual(value.analytics.views.cost.days, [
+  { date: "2026-10-28", total: 0.5, models: [{ model: "accounts/fireworks/models/kimi-k2p5", total: 0.5 }] },
+  { date: "2026-11-04", total: 1, models: [{ model: "accounts/fireworks/models/glm-5p3", total: 1 }] },
+])
+assert.equal(value.analytics.views.tokens.total, 1_000_000, "spend / blended rate estimates tokens per model")
+assert.equal(value.analytics.views.tokens.unit, "tokens")
+assert.equal(value.analytics.views.tokens.estimated, true)
+assert.deepEqual(value.analytics.views.tokens.unrated, [])
+assert.match(value.analytics.views.requests.error, /doesn't expose request counts/, "Requests is explicitly unavailable, not zero")
 assert.equal(value.savings.status, "ready")
 assert.equal(value.savings.month.saved, 1.5)
 assert.equal(value.savings.month.cacheHitFraction, 0.25)
@@ -143,6 +163,9 @@ const attributed = await readUsage({
 assert.equal(widenAttempted, false, "no widened read when the period has rows")
 assert.equal(attributed.breakdown.widened, false)
 assert.equal(attributed.breakdown.completeness, "COMPLETE")
+assert.equal(attributed.analytics.views.cost.total, 1)
+assert.match(attributed.analytics.views.tokens.error, /No catalog pricing/, "catalog failure is isolated to the Tokens tab")
+assert.equal(attributed.plan.tier, "pro", "catalog failure never removes the plan")
 
 // A failing widened read leaves the (empty) period summary, not an error part.
 const widenFailed = await readUsage({
@@ -166,6 +189,13 @@ assert.equal(widenFailed.breakdown.widened, false)
 
 // Pure shapers
 assert.equal(moneyValue({ units: "2", nanos: 5e8 }), 2.5)
+assert.deepEqual(seriesSummary(costRows).days, value.analytics.views.cost.days)
+const rates = catalogRates(catalogRows)
+assert.equal(rates["glm-5p3"], 2)
+assert.equal(rates["glm-5p3-latest"], 2, "catalog aliases resolve to the same rate")
+assert.equal(rates["accounts/fireworks/models/kimi-k2p5"], 1)
+assert.equal(estimatedTokens(costRows, rates).total, 1_000_000)
+assert.deepEqual(estimatedTokens([{ dimensions: { startTime: "2026-11-04T00:00:00Z", model: "unpriced" }, subtotal: { units: "1" } }], rates).unrated, ["unpriced"])
 
 // The display style: "grid" is the default, unknown values fall back to it.
 assert.equal(spendStyleValue("grid"), "grid")
@@ -217,6 +247,8 @@ const failed = await readUsage({
 assert.equal(failed.plan.error, "Fireworks didn't accept this key for usage.")
 assert.equal(failed.plan.status, 401, "the error part carries the status so the route can forget the key")
 assert.equal(failed.seat, null)
+assert.equal(failed.analytics.error, "Fireworks didn't accept this key for usage.")
+assert.equal(failed.analytics.status, 401, "analytics preserves the 401 for credential invalidation")
 
 // Enterprise tiers skip the seat read entirely.
 const enterprise = await readUsage({
@@ -295,6 +327,7 @@ assert.equal(deadIdentity.identityError.error, "Fireworks didn't accept this key
 assert.equal(deadIdentity.identityError.status, 401)
 assert.equal(deadIdentity.plan.error, "No Nexus account found on this machine.")
 assert.equal(deadIdentity.breakdown, null)
+assert.equal(deadIdentity.analytics, null)
 assert.equal(deadIdentity.savings, null)
 assert.equal(deadIdentity.ultrafast, null)
 

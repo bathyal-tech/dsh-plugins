@@ -13,6 +13,21 @@ const source = await readFile(join(here, "..", "lib", "client.js"), "utf8")
 
 // ---- stubs ----------------------------------------------------------------
 
+const analyticsViews = Object.fromEntries([
+  ["cost", 1.5],
+  ["requests", 120],
+  ["tokens", 1_250_000],
+].map(([metric, total]) => [metric, {
+  currency: metric === "cost" ? "USD" : undefined,
+  models: [{ model: "accounts/fireworks/models/glm-5p3", total: total * 0.75 }, { model: "accounts/fireworks/models/kimi-k2p5", total: total * 0.25 }],
+  days: [
+    { date: "2026-11-03", total: total * 0.4, models: [{ model: "accounts/fireworks/models/glm-5p3", total: total * 0.3 }, { model: "accounts/fireworks/models/kimi-k2p5", total: total * 0.1 }] },
+    { date: "2026-11-04", total: total * 0.6, models: [{ model: "accounts/fireworks/models/glm-5p3", total: total * 0.45 }, { model: "accounts/fireworks/models/kimi-k2p5", total: total * 0.15 }] },
+  ],
+}]))
+analyticsViews.tokens.estimated = true
+analyticsViews.tokens.unrated = ["accounts/fireworks/models/unpriced-test"]
+
 const USAGE = {
   ok: true,
   checkedAt: "2026-11-04T00:00:00Z",
@@ -36,6 +51,11 @@ const USAGE = {
     days: [],
   },
   savings: { status: "ready", baselineLabel: "Claude Opus 5.5", month: { saved: 6.64, savedFraction: 0.67, cacheHitFraction: 0.95, currency: "USD" }, spend: { currency: "USD", total: 11.75, days: [{ date: "2026-11-03", total: 4.25 }, { date: "2026-11-04", total: 7.5 }] } },
+  analytics: {
+    scope: "TEAM",
+    endTime: "2026-11-04T23:59:59Z",
+    views: analyticsViews,
+  },
 }
 
 const CONFIG = { ok: true, spendStyle: "grid" }
@@ -279,7 +299,117 @@ assert.ok(tips.includes("Wed, Nov 4 · $7.50"), "second day tooltip rendered")
 assert.ok(text.includes("$1.50 this period"), "attributed window total rendered")
 assert.ok(text.includes("$6.64"), "savings amount rendered")
 assert.ok(text.includes("cache hit"), "cache hit rendered")
+assert.ok(text.includes("Analytics"), "analytics section rendered")
+for (const label of ["Usage", "Cost", "Requests", "Tokens"]) assert.ok(strings.includes(label), `${label} analytics tab rendered`)
+assert.ok(text.includes("TOTAL SPEND"), "Usage binds to the gateway's billed spend series")
+assert.ok(text.includes("Shown in UTC"), "analytics chart declares its UTC buckets")
 assert.ok(!text.includes("undefined"), "no undefined leaked into text")
+
+// Analytics tabs all use the same day × model model. Switching metrics updates
+// the title, total, formatting, and stacked series without another fetch.
+const findByRole = (node, role, label) => {
+  if (node == null || typeof node === "boolean" || typeof node === "string" || typeof node === "number") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findByRole(child, role, label); if (hit) return hit }
+    return null
+  }
+  if (typeof node.type === "function") return findByRole(node.type(node.props), role, label)
+  if (node.props?.role === role && (!label || node.props?.children === label || node.props?.["aria-label"] === label)) return node
+  return findByRole(node.props?.children, role, label)
+}
+const findElement = (node, predicate) => {
+  if (node == null || typeof node === "boolean" || typeof node === "string" || typeof node === "number") return null
+  if (Array.isArray(node)) {
+    for (const child of node) { const hit = findElement(child, predicate); if (hit) return hit }
+    return null
+  }
+  if (typeof node.type === "function") return findElement(node.type(node.props), predicate)
+  if (predicate(node)) return node
+  return findElement(node.props?.children, predicate)
+}
+const tokensTab = findByRole(lastTree, "tab", "Tokens")
+assert.ok(tokensTab, "Tokens tab is interactive")
+assert.equal(tokensTab.props["aria-selected"], false, "inactive tabs announce their state")
+assert.equal(tokensTab.props.tabIndex, -1, "inactive tabs leave the tab order")
+const usageTab = findByRole(lastTree, "tab", "Usage")
+assert.equal(usageTab.props["aria-selected"], true, "Usage starts selected")
+assert.equal(usageTab.props.tabIndex, 0, "selected tab is focusable")
+const initialUsageStrings = []
+walk(findByRole(lastTree, "tabpanel"), initialUsageStrings)
+assert.ok(initialUsageStrings.join(" ").includes("$1.50"), "Usage formats its billed spend total and chart as currency")
+let focusedTab = null
+usageTab.props.onKeyDown({ key: "ArrowRight", currentTarget: { parentElement: { children: [{}, { focus: () => { focusedTab = "Cost" } }] } }, preventDefault: () => {} })
+assert.equal(focusedTab, "Cost", "arrow keys move focus with the selected tab")
+tokensTab.props.onClick()
+let analyticsStrings = []
+walk(lastTree, analyticsStrings)
+let analyticsText = analyticsStrings.join(" ")
+assert.ok(analyticsText.includes("Nexus Usage - Tokens"), "Tokens chart title rendered")
+assert.ok(analyticsText.includes("1.25M"), "Tokens total uses compact formatting")
+assert.ok(analyticsText.includes("glm-5p3") && analyticsText.includes("kimi-k2p5"), "model legend rendered")
+assert.ok(analyticsText.includes("Estimated from billed spend") && analyticsText.includes("Excluded unpriced models: unpriced-test"), "estimated tokens and unpriced models are disclosed")
+findByRole(lastTree, "tab", "Cost").props.onClick()
+analyticsStrings = []
+walk(lastTree, analyticsStrings)
+assert.ok(analyticsStrings.join(" ").includes("$1.50"), "Cost total uses currency formatting")
+findByRole(lastTree, "tab", "Requests").props.onClick()
+analyticsStrings = []
+walk(lastTree, analyticsStrings)
+assert.ok(analyticsStrings.join(" ").includes("TOTAL REQUESTS") && analyticsStrings.join(" ").includes("120"), "Requests total rendered")
+const requestsTab = findByRole(lastTree, "tab", "Requests")
+const requestsPanel = findByRole(lastTree, "tabpanel")
+assert.equal(requestsTab.props["aria-selected"], true, "clicked tab is selected")
+assert.equal(requestsTab.props["aria-controls"], requestsPanel.props.id, "tab points at its panel")
+assert.equal(requestsPanel.props["aria-labelledby"], requestsTab.props.id, "panel points back at its tab")
+
+// Filtering, grouping, and range controls update the visible rows through the UI.
+const filtersButton = findElement(lastTree, (node) => node.type === "button" && String(node.props.children).startsWith("☷ Filters"))
+assert.equal(filtersButton.props["aria-controls"], "nexus-analytics-filters")
+filtersButton.props.onClick()
+let allModelsButton = findElement(lastTree, (node) => node.type === "button" && node.props.children === "All models")
+assert.equal(allModelsButton.props["aria-pressed"], true, "All models is active by default")
+findElement(lastTree, (node) => node.type === "button" && node.props.children === "glm-5p3").props.onClick()
+assert.equal(findElement(lastTree, (node) => node.type === "button" && node.props.children === "✓ glm-5p3").props["aria-pressed"], true, "filter chip announces selection")
+allModelsButton = findElement(lastTree, (node) => node.type === "button" && node.props.children === "All models")
+assert.equal(allModelsButton.props["aria-pressed"], false, "All models clears when a filter is active")
+analyticsStrings = []
+walk(lastTree, analyticsStrings)
+assert.ok(analyticsStrings.join(" ").includes("90"), "filtering recomputes the visible requests total")
+allModelsButton.props.onClick()
+findElement(lastTree, (node) => node.type === "button" && String(node.props.children).startsWith("☷ Filters")).props.onClick()
+findElement(lastTree, (node) => node.type === "select" && node.props["aria-label"] === "Group analytics").props.onChange({ target: { value: "TOTAL" } })
+analyticsStrings = []
+walk(findByRole(lastTree, "tabpanel"), analyticsStrings)
+analyticsText = analyticsStrings.join(" ")
+assert.ok(analyticsText.includes("All models") && !analyticsText.includes("kimi-k2p5"), "Total grouping collapses the model series")
+findElement(lastTree, (node) => node.type === "select" && node.props["aria-label"] === "Analytics date range").props.onChange({ target: { value: 30 } })
+analyticsStrings = []
+walk(lastTree, analyticsStrings)
+analyticsText = analyticsStrings.join(" ")
+assert.ok(analyticsText.includes("2026-10-06") && analyticsText.includes("2026-11-04"), "30-day UTC window includes empty leading days")
+assert.equal(findElement(lastTree, (node) => node.type === "button" && node.props["aria-label"] === "Download analytics CSV").props.disabled, false, "CSV export is enabled when filtered rows exist")
+
+const analyticsSummary = mod.__testing.summarizeAnalytics(USAGE.analytics.views.tokens, 14, ["accounts/fireworks/models/glm-5p3"])
+assert.equal(analyticsSummary.total, 937500, "model filtering recomputes the visible total")
+assert.equal(mod.__testing.summarizeAnalytics(USAGE.analytics.views.tokens, 1).total, 750000, "UTC range selection truncates older days")
+assert.equal(mod.__testing.analyticsChartMax(76_930_000), 80_000_000, "chart rounds to the website-style gridline")
+assert.equal(mod.__testing.analyticsChartMax(0.03, 0.01), 0.04, "small cost axes use cent-sized gridlines")
+assert.equal(mod.__testing.analyticsChartMax(1, 1), 4, "request axes never show fractional ticks")
+const allTokens = mod.__testing.summarizeAnalytics(USAGE.analytics.views.tokens, 14)
+const kimiTokens = mod.__testing.summarizeAnalytics(USAGE.analytics.views.tokens, 14, ["accounts/fireworks/models/kimi-k2p5"])
+assert.equal(kimiTokens.models[0].color, allTokens.models.find((entry) => entry.model.includes("kimi")).color, "model colors stay fixed when filtering")
+const gapped = mod.__testing.summarizeAnalytics({
+  days: [{ date: "2026-11-04", total: 5, models: [{ model: "m", total: 5 }] }], models: [{ model: "m", total: 5 }],
+}, 3, [], "2026-11-06T12:00:00Z")
+assert.deepEqual(gapped.days.map((day) => [day.date, day.total]), [["2026-11-04", 5], ["2026-11-05", 0], ["2026-11-06", 0]], "missing UTC days stay on the time axis")
+const manyModels = Array.from({ length: 8 }, (_, index) => ({ model: `accounts/fireworks/models/m${index + 1}`, total: 10 }))
+const otherCsv = mod.__testing.analyticsCsv({ id: "tokens", label: "Tokens" }, mod.__testing.summarizeAnalytics({
+  days: [{ date: "2026-11-04", models: manyModels.map((entry) => ({ ...entry, total: 10 })) }], models: manyModels,
+}, 1), "MODEL")
+assert.ok(otherCsv.includes('"Other","Tokens","","20"'), "more than six models fold into an Other CSV row")
+const csv = mod.__testing.analyticsCsv({ id: "tokens", label: "Tokens" }, analyticsSummary, "MODEL")
+assert.ok(csv.includes('"2026-11-03","glm-5p3","Tokens","","375000"'), "CSV exports filtered model rows")
+assert.ok(!csv.includes("kimi-k2p5"), "CSV excludes filtered-out models")
 
 // Second pass: attribution still pending (INCOMPLETE, no rows) → the panel
 // keeps the section alive with the pending note and the live spend trend.
@@ -292,6 +422,35 @@ assert.ok(pendingText.includes("Model attribution pending"), `pending note rende
 assert.ok(pendingText.includes("$11.75 this month · live"), "live spend total labeled while pending")
 assert.ok(pendingText.includes("Daily spend · live"), "live spend trend still rendered while pending")
 assert.ok(!pendingText.includes("undefined"), "no undefined leaked into pending text")
+
+// Analytics is an independent part: it remains visible when plan/seat reads fail.
+resetHooks({ loading: false, error: null, usage: { ...USAGE, plan: { error: "Plan read failed." }, seat: null } })
+rerender()
+const analyticsOnlyStrings = []
+walk(lastTree, analyticsOnlyStrings)
+assert.ok(analyticsOnlyStrings.join(" ").includes("TOTAL SPEND"), "analytics survives plan/seat failure")
+assert.ok(analyticsOnlyStrings.join(" ").includes("No seat usage reported"), "the missing quota part states its own empty state")
+
+// A failing metric reports its own error, never a zero total that looks real.
+resetHooks({ loading: false, error: null, usage: { ...USAGE, analytics: {
+  ...USAGE.analytics, scope: "SELF", views: { ...USAGE.analytics.views, cost: { ...USAGE.analytics.views.cost, error: "Spend analytics unavailable." } },
+} } })
+rerender()
+const analyticsErrorStrings = []
+walk(lastTree, analyticsErrorStrings)
+const analyticsErrorText = analyticsErrorStrings.join(" ")
+assert.ok(analyticsErrorText.includes("Spend analytics unavailable."), "per-tab analytics error rendered")
+assert.ok(!analyticsErrorText.includes("TOTAL SPEND"), "failed metric hides its total")
+assert.ok(analyticsErrorText.includes("View: Just me"), "only an explicit TEAM scope is labeled Team")
+assert.equal(findElement(lastTree, (node) => node.type === "button" && node.props["aria-label"] === "Download analytics CSV").props.disabled, true, "CSV export is disabled on a failed metric")
+
+// Older host halves may not return analytics at all: the overview still works.
+resetHooks({ loading: false, error: null, usage: { ...USAGE, analytics: null } })
+rerender()
+const noAnalyticsStrings = []
+walk(lastTree, noAnalyticsStrings)
+assert.ok(!noAnalyticsStrings.join(" ").includes("Analytics"), "missing analytics leaves the existing card intact")
+assert.ok(noAnalyticsStrings.join(" ").includes("This month"), "overview still renders without analytics")
 
 // ---- cache behavior ---------------------------------------------------------
 // Reopening the settings page remounts the card; with a cached snapshot it

@@ -435,6 +435,344 @@ window.__ModuleLoader__.load({
 			});
 		}
 
+		//#region analytics
+		// The Nexus web Analytics surface: four metric tabs over a common
+		// day × model shape. Filtering/grouping/range changes are local views of
+		// the sanitized host snapshot, so switching tabs never triggers a burst of
+		// gateway reads and the composer pill keeps sharing the same cache.
+		const ANALYTICS_TABS = [
+			{ id: "usage", view: "cost", kind: "cost", label: "Usage", title: "Nexus Usage - Spend", total: "TOTAL SPEND", description: "Billed spend over time" },
+			{ id: "cost", view: "cost", kind: "cost", label: "Cost", title: "Nexus Usage - Cost", total: "TOTAL COST", description: "Cost over time" },
+			{ id: "requests", view: "requests", kind: "requests", label: "Requests", title: "Nexus Usage - Requests", total: "TOTAL REQUESTS", description: "Requests over time" },
+			{ id: "tokens", view: "tokens", kind: "tokens", label: "Tokens", title: "Nexus Usage - Tokens", total: "TOTAL TOKENS", description: "Estimated tokens over time" },
+		];
+		const ANALYTICS_COLORS = ["#f9a8d4", "#d946a8", "#a78bfa", "#8b5cf6", "#22d3ee", "#34d399", "#fbbf24"];
+
+		function analyticsModelName(model) {
+			return String(model || "other").split("/").pop() || "other";
+		}
+
+		function compactNumber(value) {
+			const number = Number(value) || 0;
+			try {
+				return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 }).format(number);
+			} catch {
+				if (Math.abs(number) >= 1e9) return `${(number / 1e9).toFixed(2).replace(/\.0+$/, "")}B`;
+				if (Math.abs(number) >= 1e6) return `${(number / 1e6).toFixed(2).replace(/\.0+$/, "")}M`;
+				if (Math.abs(number) >= 1e3) return `${(number / 1e3).toFixed(2).replace(/\.0+$/, "")}K`;
+				return String(Math.round(number * 100) / 100);
+			}
+		}
+
+		function analyticsValue(value, tab, currency, full = false) {
+			const number = Number(value) || 0;
+			const kind = typeof tab === "string" ? tab : tab.kind || tab.id;
+			if (kind === "cost") return moneyLabel(number, currency);
+			if (full) {
+				try { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(number); } catch { return String(number); }
+			}
+			return compactNumber(number);
+		}
+
+		/** UTC day label; analytics buckets never move with the viewer's timezone. */
+		function analyticsDayLabel(date) {
+			const parsed = new Date(`${date}T00:00:00Z`);
+			if (Number.isNaN(parsed.getTime())) return date;
+			return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+		}
+
+		/** Select the visible UTC window and models, then recompute all totals. */
+		function summarizeAnalytics(view, rangeDays = 14, selectedModels = [], endTime = null) {
+			const source = Array.isArray(view?.days) ? view.days : [];
+			const last = source.at(-1)?.date;
+			const requestedEnd = typeof endTime === "string" && /^\d{4}-\d{2}-\d{2}/.test(endTime) ? endTime.slice(0, 10) : null;
+			const end = new Date(`${requestedEnd || last || new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+			const cutoff = new Date(end);
+			cutoff.setUTCDate(cutoff.getUTCDate() - Math.max(1, Number(rangeDays) || 14) + 1);
+			const selected = new Set(selectedModels);
+			const byDate = new Map(source.map((day) => [day.date, day]));
+			const days = [];
+			// Emit every UTC day, including zero days, so missing buckets do not
+			// compress time or make a 30-day window silently shorter.
+			for (const cursor = new Date(cutoff); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+				const date = cursor.toISOString().slice(0, 10);
+				const day = byDate.get(date);
+				const sourceModels = Array.isArray(day?.models) ? day.models : [];
+				const models = sourceModels.filter((entry) => !selected.size || selected.has(entry.model)).map((entry) => ({
+					model: entry.model || "other", total: Number(entry.total) || 0,
+				}));
+				// Older/simpler host responses may carry only a day total. Keep that
+				// aggregate visible until a specific model filter is applied.
+				if (!sourceModels.length && !selected.size && Number(day?.total)) models.push({ model: "total", total: Number(day.total) || 0 });
+				days.push({ date, models, total: models.reduce((sum, entry) => sum + entry.total, 0) });
+			}
+			const totals = new Map();
+			for (const day of days) for (const entry of day.models) totals.set(entry.model, (totals.get(entry.model) || 0) + entry.total);
+			const sourceOrder = Array.isArray(view?.models) && view.models.length ? view.models.map((entry) => entry.model) : [...totals.keys()];
+			const colorFor = new Map(sourceOrder.map((model, index) => [model, ANALYTICS_COLORS[index % ANALYTICS_COLORS.length]]));
+			const models = [...totals].sort(([, a], [, b]) => b - a).map(([model, total], index) => ({
+				model, total, color: colorFor.get(model) || ANALYTICS_COLORS[index % ANALYTICS_COLORS.length],
+			}));
+			return { days, models, total: days.reduce((sum, day) => sum + day.total, 0), currency: view?.currency };
+		}
+
+		/** Four readable gridlines, rounded to a compact 1/2/2.5/5 step. */
+		function analyticsChartMax(value, minimumStep = 0) {
+			const max = Math.max(0, Number(value) || 0);
+			if (!max) return 1;
+			const rough = max / 4;
+			const magnitude = 10 ** Math.floor(Math.log10(rough));
+			const normalized = rough / magnitude;
+			const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate >= normalized) || 10;
+			return Math.max(Number(minimumStep) || 0, step * magnitude) * 4;
+		}
+
+		/** Top models plus Other, keeping the stacked chart and legend legible. */
+		function analyticsSeries(summary, groupBy) {
+			if (groupBy === "TOTAL") return [{ model: "total", label: "All models", color: ANALYTICS_COLORS[0] }];
+			const top = summary.models.slice(0, 6).map((entry, index) => ({
+				model: entry.model, label: analyticsModelName(entry.model), color: entry.color || ANALYTICS_COLORS[index],
+			}));
+			if (summary.models.length > 6) top.push({ model: "other", label: "Other", color: ANALYTICS_COLORS[6] });
+			return top;
+		}
+
+		function analyticsSegment(day, seriesEntry, summary) {
+			if (seriesEntry.model === "total") return day.total;
+			if (seriesEntry.model !== "other") return day.models.find((entry) => entry.model === seriesEntry.model)?.total || 0;
+			const visible = new Set(summary.models.slice(0, 6).map((entry) => entry.model));
+			return day.models.filter((entry) => !visible.has(entry.model)).reduce((sum, entry) => sum + entry.total, 0);
+		}
+
+		/** Responsive, accessible stacked bars with native SVG hover titles. */
+		function AnalyticsChart({ summary, tab, currency, groupBy }) {
+			const width = 760;
+			const height = 286;
+			const margin = { top: 18, right: 12, bottom: 40, left: 62 };
+			const plotWidth = width - margin.left - margin.right;
+			const plotHeight = height - margin.top - margin.bottom;
+			const maxValue = Math.max(...summary.days.map((day) => day.total), 0);
+			const max = analyticsChartMax(maxValue, tab.kind === "cost" ? 0.01 : 1);
+			const series = analyticsSeries(summary, groupBy);
+			const band = plotWidth / Math.max(1, summary.days.length);
+			const barWidth = Math.min(52, Math.max(5, band * 0.64));
+			const labelEvery = Math.max(1, Math.ceil(summary.days.length / 7));
+			const ticks = [0, 1, 2, 3, 4].map((index) => (max * index) / 4);
+			return react_jsx_runtime.jsxs("div", { children: [
+				react_jsx_runtime.jsxs("svg", {
+					role: "img", "aria-label": `${tab.title}: ${analyticsValue(summary.total, tab, currency, true)} total`,
+					viewBox: `0 0 ${width} ${height}`, style: { display: "block", height: "auto", overflow: "visible", width: "100%" },
+					children: [
+						...ticks.map((tick) => {
+							const y = margin.top + plotHeight - (tick / max) * plotHeight;
+							return react_jsx_runtime.jsxs("g", { children: [
+								react_jsx_runtime.jsx("line", { x1: margin.left, x2: width - margin.right, y1: y, y2: y, stroke: "var(--dsw-alias-border-l1, rgba(128,128,128,0.22))", strokeWidth: 1 }),
+								react_jsx_runtime.jsx("text", { x: margin.left - 10, y: y + 4, textAnchor: "end", fill: COLORS.muted, fontSize: 11, children: analyticsValue(tick, tab, currency) }),
+							] }, `tick-${tick}`);
+						}),
+						...summary.days.map((day, dayIndex) => {
+							const x = margin.left + dayIndex * band + (band - barWidth) / 2;
+							let stacked = 0;
+							return react_jsx_runtime.jsxs("g", { children: [
+								...series.map((seriesEntry) => {
+									const value = analyticsSegment(day, seriesEntry, summary);
+									const segmentHeight = (value / max) * plotHeight;
+									const y = margin.top + plotHeight - ((stacked + value) / max) * plotHeight;
+									stacked += value;
+									if (!value) return null;
+									return react_jsx_runtime.jsx("rect", {
+										x, y, width: barWidth, height: Math.max(1, segmentHeight), fill: seriesEntry.color, rx: Math.min(2, segmentHeight / 2),
+										children: react_jsx_runtime.jsx("title", { children: `${analyticsDayLabel(day.date)} · ${seriesEntry.label}: ${analyticsValue(value, tab, currency, true)}` }),
+									}, `${day.date}-${seriesEntry.model}`);
+								}),
+								(dayIndex % labelEvery === 0 || dayIndex === summary.days.length - 1)
+									? react_jsx_runtime.jsx("text", { x: margin.left + dayIndex * band + band / 2, y: height - 12, textAnchor: "middle", fill: COLORS.muted, fontSize: 11, children: analyticsDayLabel(day.date) })
+									: null,
+							] }, day.date);
+						}),
+					],
+				}),
+				react_jsx_runtime.jsxs("table", {
+					style: { border: 0, clip: "rect(0 0 0 0)", height: 1, margin: -1, overflow: "hidden", padding: 0, position: "absolute", width: 1 },
+					children: [
+						react_jsx_runtime.jsx("caption", { children: `${tab.title} daily values by model` }),
+						react_jsx_runtime.jsx("thead", { children: react_jsx_runtime.jsxs("tr", { children: [
+							react_jsx_runtime.jsx("th", { children: "Date" }), react_jsx_runtime.jsx("th", { children: "Model" }), react_jsx_runtime.jsx("th", { children: "Value" }),
+						] }) }),
+						react_jsx_runtime.jsx("tbody", { children: summary.days.flatMap((day) => series.map((entry) => react_jsx_runtime.jsxs("tr", { children: [
+							react_jsx_runtime.jsx("td", { children: day.date }),
+							react_jsx_runtime.jsx("td", { children: entry.label }),
+							react_jsx_runtime.jsx("td", { children: analyticsValue(analyticsSegment(day, entry, summary), tab, currency, true) }),
+						] }, `${day.date}-${entry.model}`))) }),
+					],
+				}),
+				react_jsx_runtime.jsx("div", {
+					style: { display: "flex", flexWrap: "wrap", gap: "7px 16px", justifyContent: "center", marginTop: 8 },
+					children: series.map((entry) => react_jsx_runtime.jsxs("span", { style: { alignItems: "center", color: COLORS.muted, display: "inline-flex", fontSize: 11, gap: 6 }, children: [
+						react_jsx_runtime.jsx("span", { style: { background: entry.color, borderRadius: 999, flex: "none", height: 7, width: 7 } }),
+						react_jsx_runtime.jsx("span", { children: entry.label }),
+					] }, entry.model)),
+				}),
+			] });
+		}
+
+		const analyticsControlStyle = {
+			background: "var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.08))", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.24))",
+			borderRadius: 7, color: COLORS.label, font: "inherit", fontSize: 12, minHeight: 30, padding: "4px 9px",
+		};
+
+		/** CSV mirrors exactly the filtered/grouped rows visible in the chart. */
+		function analyticsCsv(tab, summary, groupBy) {
+			const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+			const series = analyticsSeries(summary, groupBy);
+			const rows = [["Date", "Model", "Metric", "Currency", "Value"]];
+			for (const day of summary.days) for (const entry of series) {
+				rows.push([day.date, entry.label, tab.label, summary.currency || "", analyticsSegment(day, entry, summary)]);
+			}
+			return rows.map((row) => row.map(escape).join(",")).join("\n") + "\n";
+		}
+
+		function downloadAnalyticsCsv(tab, summary, groupBy) {
+			if (typeof document === "undefined" || !document.createElement || typeof Blob === "undefined" || typeof URL === "undefined") return false;
+			const url = URL.createObjectURL(new Blob([analyticsCsv(tab, summary, groupBy)], { type: "text/csv;charset=utf-8" }));
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = `nexus-${tab.id}-${summary.days[0]?.date || "empty"}-${summary.days.at(-1)?.date || "empty"}.csv`;
+			document.body?.appendChild(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 0);
+			return true;
+		}
+
+		function AnalyticsPanel({ analytics, controls, onChange, refreshing, onRefresh, checkedAt, refreshError }) {
+			if (!analytics) return null;
+			const tab = ANALYTICS_TABS.find((entry) => entry.id === controls.tab) || ANALYTICS_TABS[0];
+			const view = analytics.views?.[tab.view || tab.id];
+			const panelError = analytics.error || view?.error;
+			const allModels = view?.models ?? [];
+			const selectedModels = (controls.models ?? []).filter((model) => allModels.some((entry) => entry.model === model));
+			const summary = summarizeAnalytics(view, controls.range, selectedModels, analytics.endTime);
+			const scope = analytics.scope === "TEAM" ? "Team" : analytics.scope === "SELF" ? "Just me" : "Account";
+			const updatedAt = formatResetTime(checkedAt);
+			const canExport = !!summary.total && !panelError;
+			const update = (patch) => onChange({ ...controls, ...patch });
+			const toggleModel = (model) => update({ models: selectedModels.includes(model) ? selectedModels.filter((entry) => entry !== model) : [...selectedModels, model] });
+			return react_jsx_runtime.jsxs("section", {
+				"aria-label": "Analytics", style: { borderTop: "1px solid rgba(236,72,153,0.18)", marginTop: 20, paddingTop: 18 },
+				children: [
+					react_jsx_runtime.jsx("h2", { style: { fontSize: 20, fontWeight: 650, margin: 0 }, children: "Analytics" }),
+					react_jsx_runtime.jsx("div", {
+						role: "tablist", "aria-label": "Analytics metrics", style: { display: "flex", gap: 20, marginTop: 14, overflowX: "auto" },
+						children: ANALYTICS_TABS.map((entry, index) => react_jsx_runtime.jsx("button", {
+							role: "tab", "aria-selected": controls.tab === entry.id, "aria-controls": `nexus-analytics-${entry.id}`, id: `nexus-analytics-tab-${entry.id}`,
+							tabIndex: controls.tab === entry.id ? 0 : -1, onClick: () => update({ tab: entry.id }), type: "button",
+							onKeyDown: (event) => {
+								let next = null;
+								if (event.key === "ArrowRight") next = (index + 1) % ANALYTICS_TABS.length;
+								if (event.key === "ArrowLeft") next = (index - 1 + ANALYTICS_TABS.length) % ANALYTICS_TABS.length;
+								if (event.key === "Home") next = 0;
+								if (event.key === "End") next = ANALYTICS_TABS.length - 1;
+								if (next == null) return;
+								event.preventDefault();
+								update({ tab: ANALYTICS_TABS[next].id });
+								event.currentTarget?.parentElement?.children?.[next]?.focus?.();
+							},
+							style: {
+								background: controls.tab === entry.id ? "rgba(236,72,153,0.14)" : "transparent",
+								border: "none", borderBottom: `2px solid ${controls.tab === entry.id ? COLORS.pink : "transparent"}`, borderRadius: 6,
+								color: controls.tab === entry.id ? COLORS.label : COLORS.muted, cursor: "pointer", flex: "none", font: "inherit", fontSize: 13,
+								fontWeight: controls.tab === entry.id ? 600 : 400, padding: "7px 11px",
+							}, children: entry.label,
+						}, entry.id)),
+					}),
+					react_jsx_runtime.jsxs("div", {
+						style: { alignItems: "center", borderTop: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.18))", display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10, paddingTop: 12 },
+						children: [
+							react_jsx_runtime.jsx("span", { style: { color: COLORS.muted, fontSize: 12 }, children: `View: ${scope}` }),
+							react_jsx_runtime.jsx("button", {
+								"aria-controls": "nexus-analytics-filters", "aria-expanded": !!controls.filters,
+								onClick: () => update({ filters: !controls.filters }), style: { ...analyticsControlStyle, cursor: "pointer" }, type: "button",
+								children: `☷ Filters${selectedModels.length ? ` (${selectedModels.length})` : ""}`,
+							}),
+							react_jsx_runtime.jsxs("label", { style: { color: COLORS.muted, fontSize: 12 }, children: [
+								"Group by: ",
+								react_jsx_runtime.jsxs("select", {
+									"aria-label": "Group analytics", value: controls.groupBy, onChange: (event) => update({ groupBy: event.target.value }), style: analyticsControlStyle,
+									children: [react_jsx_runtime.jsx("option", { value: "MODEL", children: "Model" }, "MODEL"), react_jsx_runtime.jsx("option", { value: "TOTAL", children: "Total" }, "TOTAL")],
+								}),
+							] }),
+							react_jsx_runtime.jsxs("select", {
+								"aria-label": "Analytics date range", value: controls.range, onChange: (event) => update({ range: Number(event.target.value) }), style: analyticsControlStyle,
+								children: [7, 14, 30].map((days) => react_jsx_runtime.jsx("option", { value: days, children: `Last ${days} days UTC` }, days)),
+							}),
+							react_jsx_runtime.jsx("span", { style: { flex: 1 } }),
+							react_jsx_runtime.jsx("button", {
+								"aria-label": "Refresh analytics", disabled: refreshing, onClick: onRefresh, type: "button",
+								title: refreshing ? "Refreshing analytics…" : `Refresh analytics${updatedAt ? ` · updated ${updatedAt}` : ""}`,
+								style: { ...analyticsControlStyle, cursor: refreshing ? "wait" : "pointer", opacity: refreshing ? 0.6 : 1 }, children: "⟳",
+							}),
+							react_jsx_runtime.jsx("button", {
+								"aria-label": "Download analytics CSV", disabled: !canExport, onClick: () => downloadAnalyticsCsv(tab, summary, controls.groupBy), title: "Download the filtered rows as CSV", type: "button",
+								style: { ...analyticsControlStyle, cursor: canExport ? "pointer" : "default", opacity: canExport ? 1 : 0.5 }, children: "↓",
+							}),
+						],
+					}),
+					refreshError ? react_jsx_runtime.jsx("div", { role: "alert", style: { color: "var(--dsw-alias-state-error-primary, #dc2626)", fontSize: 12, marginTop: 8 }, children: `Couldn't refresh analytics: ${refreshError}` }) : null,
+					controls.filters ? react_jsx_runtime.jsxs("div", {
+						id: "nexus-analytics-filters",
+						style: { background: "var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.06))", borderRadius: 8, display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10, padding: 10 },
+						children: [
+							react_jsx_runtime.jsx("button", {
+								"aria-pressed": selectedModels.length === 0, onClick: () => update({ models: [] }), type: "button",
+								style: { ...analyticsControlStyle, background: selectedModels.length === 0 ? "rgba(236,72,153,0.18)" : undefined, cursor: "pointer", minHeight: 26 }, children: "All models",
+							}),
+							...allModels.map((entry) => react_jsx_runtime.jsx("button", {
+								"aria-pressed": selectedModels.includes(entry.model), onClick: () => toggleModel(entry.model), type: "button",
+								style: {
+									...analyticsControlStyle, background: selectedModels.includes(entry.model) ? "rgba(236,72,153,0.18)" : undefined,
+									borderColor: selectedModels.includes(entry.model) ? COLORS.pink : "var(--dsw-alias-border-l1, rgba(128,128,128,0.24))", cursor: "pointer", minHeight: 26,
+								},
+								children: `${selectedModels.includes(entry.model) ? "✓ " : ""}${analyticsModelName(entry.model)}`,
+							}, entry.model)),
+						],
+					}) : null,
+					react_jsx_runtime.jsx("div", { style: { background: "rgba(236,72,153,0.08)", borderRadius: 7, color: COLORS.muted, fontSize: 12, lineHeight: 1.5, marginTop: 12, padding: "9px 12px" }, children: "Includes Fireworks models and closed-model token usage. CSV exports contain the filtered analytics rows shown here." }),
+					react_jsx_runtime.jsxs("div", {
+						id: `nexus-analytics-${tab.id}`, role: "tabpanel", "aria-labelledby": `nexus-analytics-tab-${tab.id}`,
+						style: { background: "rgba(236,72,153,0.06)", border: "1px solid rgba(236,72,153,0.12)", borderRadius: 12, marginTop: 12, padding: "16px 18px" },
+						children: [
+							react_jsx_runtime.jsxs("div", { style: { alignItems: "start", display: "flex", gap: 16, justifyContent: "space-between" }, children: [
+								react_jsx_runtime.jsxs("div", { children: [
+									react_jsx_runtime.jsx("h3", { style: { fontSize: 15, fontWeight: 650, margin: 0 }, children: tab.title }),
+									react_jsx_runtime.jsx("div", { style: { color: COLORS.muted, fontSize: 11, marginTop: 3 }, children: `${tab.description}${controls.groupBy === "MODEL" ? " by Model" : ""}. Shown in UTC` }),
+								] }),
+								panelError ? null : react_jsx_runtime.jsxs("div", { style: { textAlign: "right" }, children: [
+									react_jsx_runtime.jsx("div", { style: { color: COLORS.muted, fontSize: 10, letterSpacing: "0.04em" }, children: tab.total }),
+									react_jsx_runtime.jsx("div", { style: { fontSize: 23, fontWeight: 700, marginTop: 2 }, children: analyticsValue(summary.total, tab, view?.currency) }),
+								] }),
+							] }),
+							panelError
+								? react_jsx_runtime.jsx("div", { role: "status", style: { color: COLORS.muted, fontSize: 12, marginTop: 28, textAlign: "center" }, children: panelError })
+								: summary.days.length && summary.total
+									? react_jsx_runtime.jsxs("div", { style: { marginTop: 12 }, children: [
+										view?.estimated || view?.unrated?.length || analytics.completeness === "INCOMPLETE" || analytics.widened
+											? react_jsx_runtime.jsxs("div", { style: { color: COLORS.muted, fontSize: 11, lineHeight: 1.5, marginBottom: 10 }, children: [
+												view?.estimated ? react_jsx_runtime.jsx("div", { children: "Estimated from billed spend and blended catalog token rates (1:1 input/output), not measured token counts." }) : null,
+												view?.unrated?.length ? react_jsx_runtime.jsx("div", { children: `Excluded unpriced models: ${view.unrated.map(analyticsModelName).join(", ")}.` }) : null,
+												analytics.completeness === "INCOMPLETE" ? react_jsx_runtime.jsx("div", { children: "Fireworks attribution is still catching up; figures may be incomplete." }) : null,
+												analytics.widened ? react_jsx_runtime.jsx("div", { children: "Showing a wider window because this period's attribution is pending." }) : null,
+											] }) : null,
+										react_jsx_runtime.jsx(AnalyticsChart, { summary, tab, currency: view?.currency, groupBy: controls.groupBy }),
+									] })
+									: react_jsx_runtime.jsx("div", { role: "status", style: { color: COLORS.muted, fontSize: 12, marginTop: 28, textAlign: "center" }, children: selectedModels.length ? "No usage for the selected models in this period." : "No analytics reported for this period." }),
+						],
+					}),
+				],
+			});
+		}
+		//#endregion
+
 		/** Identity header: "Signed in as <email> · Pro" — the email comes from
 		  * the gateway's verifyApiKey/account reads, the tier from the active plan. */
 		function IdentityLine({ identity, tier }) {
@@ -450,6 +788,8 @@ window.__ModuleLoader__.load({
 		/** The card: "This month" header + tier badge, then month and session rows. */
 		function UsageCard() {
 			const [state, setState] = react.useState(initialUsageState);
+			const refreshRef = react.useRef(null);
+			const [analyticsControls, setAnalyticsControls] = react.useState({ tab: "usage", range: 14, groupBy: "MODEL", models: [], filters: false });
 			react.useEffect(() => {
 				let alive = true;
 				// The saved display config (style + pill visibility) is read once
@@ -465,26 +805,27 @@ window.__ModuleLoader__.load({
 					}));
 				});
 				const tick = () => {
-					setState((prev) => ({ ...prev, refreshing: true }));
+					setState((prev) => ({ ...prev, refreshing: true, refreshError: null }));
 					fetchUsage().then((usage) => {
 						if (!alive) return;
 						if (usage && usage.ok !== false) usageCache = { usage, cachedAt: Date.now() };
 						// Spread prev: a poll landing must not drop the chosen display style.
-						setState((prev) => ({ ...prev, loading: false, refreshing: false, usage, error: usage?.ok === false ? usage.error : null }));
+						setState((prev) => ({ ...prev, loading: false, refreshing: false, refreshError: null, usage, error: usage?.ok === false ? usage.error : null }));
 					}).catch((error) => {
 						if (!alive) return;
 						// A failed refresh keeps the cached card on screen; only a
 						// cold start (no cached data) falls back to the error state.
 						const message = String(error?.message ?? error);
 						setState((prev) => prev.usage
-							? { ...prev, refreshing: false }
+							? { ...prev, refreshing: false, refreshError: message }
 							: { loading: false, usage: null, error: message });
 					});
 				};
+				refreshRef.current = tick;
 				// Fresh cache: skip the refetch, the 60s poll picks it up soon enough.
 				if (!isUsageCacheFresh()) tick();
 				const timer = setInterval(tick, 60_000);
-				return () => { alive = false; clearInterval(timer); };
+				return () => { alive = false; refreshRef.current = null; clearInterval(timer); };
 			}, []);
 
 			if (state.loading) {
@@ -512,7 +853,7 @@ window.__ModuleLoader__.load({
 			};
 			const pillShown = state.pill !== false;
 
-			if (!usage || usage.ok === false || (!seat && !plan)) {
+			if (!usage || usage.ok === false || (!seat && !plan && !usage.analytics)) {
 				return react_jsx_runtime.jsxs("div", { style: { color: COLORS.muted, padding: 24 }, children: [
 					"Couldn't read Nexus usage.",
 					(usage?.identityError?.error || usage?.plan?.error || usage?.seat?.error || state.error)
@@ -553,6 +894,11 @@ window.__ModuleLoader__.load({
 					] }) : null,
 					react_jsx_runtime.jsx(BreakdownSection, { breakdown: usage.breakdown, spend: usage.savings?.spend, spendStyle, onSpendStyleChange: changeSpendStyle }),
 					react_jsx_runtime.jsx(SavingsLine, { savings: usage.savings }),
+					react_jsx_runtime.jsx(AnalyticsPanel, {
+						analytics: usage.analytics, controls: analyticsControls, onChange: setAnalyticsControls,
+						refreshing: state.refreshing, onRefresh: () => refreshRef.current?.(),
+						checkedAt: usage.checkedAt, refreshError: state.refreshError,
+					}),
 					react_jsx_runtime.jsx("div", {
 						style: { alignItems: "center", borderTop: "1px solid rgba(236,72,153,0.18)", display: "flex", gap: 8, justifyContent: "space-between", marginTop: 14, paddingTop: 12 },
 						children: [
@@ -1173,6 +1519,10 @@ window.__ModuleLoader__.load({
 			speedChoices,
 			speedSelection,
 			ultrafastRemainingFraction,
+			summarizeAnalytics,
+			analyticsChartMax,
+			analyticsCsv,
+			analyticsValue,
 		};
 		return module.exports;
 	}

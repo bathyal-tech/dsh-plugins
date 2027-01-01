@@ -95,3 +95,14 @@ Live notes (2026-11-04):
 - Token volume is not directly exposed; cost is the available proxy. The
   savings endpoint adds cache-hit-rate as a second dimension, but its
   per-model split is plan-gated (403, see above).
+
+## Analytics implementation (2026-12-31)
+
+The website's four Analytics tabs do not make these gateway limitations
+disappear: their `/api/analytic/*` routes belong to the website's
+session-authenticated BFF and cannot be called with the Nexus key. The plugin
+reuses the DAY+MODEL `usageCosts` rows for its Usage/Cost charts, reports
+Requests as unavailable, and labels Tokens as an estimate derived from the
+serverless catalog's blended uncached-input/output rate (1:1 mix). Exact token
+and request counts remain unavailable; the estimated series never claims to be
+measured usage.
