@@ -8,5 +8,50 @@
     "en": "DeepSeek Harness plugins from bathyal-tech/dsh-plugins, installed from git tags pinned to their release commits.",
     "zh": "来自 bathyal-tech/dsh-plugins 的 DeepSeek Harness 插件，从固定到发布提交的 git 标签安装。"
   },
-  "plugins": []
+  "plugins": [
+    {
+      "name": "dsh-warp-dev-subscription",
+      "title": {
+        "en": "Warp Subscription",
+        "zh": "Warp 订阅"
+      },
+      "description": {
+        "en": "Warp (warp.dev) plan tier, AI request and credit windows, and optional Oz model provider.",
+        "zh": "Warp（warp.dev）的计划层级、AI 请求和信用窗口以及可选的 Oz 模型提供者。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB4PSI2IiB5PSIxMiIgd2lkdGg9IjUyIiBoZWlnaHQ9IjQwIiByeD0iMTIiIGZpbGw9IiMwYTBmMWMiLz4KICA8cmVjdCB4PSI2IiB5PSIxMiIgd2lkdGg9IjUyIiBoZWlnaHQ9IjQwIiByeD0iMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJlYTdmZiIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KICA8cGF0aCBkPSJNMTggMjZsNiAxMCA1LTkgNSA5IDYtMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJlYTdmZiIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSI0NiIgY3k9IjQ2IiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9IiMyZWE3ZmYiIHN0cm9rZS13aWR0aD0iMi40Ii8+CiAgPHBhdGggZD0iTTQxLjUgNDZoOU00NiA0MS41djkiIHN0cm9rZT0iIzJlYTdmZiIgc3Ryb2tlLXdpZHRoPSIyLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxyZWN0IHg9IjE0IiB5PSI1MiIgd2lkdGg9IjM2IiBoZWlnaHQ9IjIiIHJ4PSIxIiBmaWxsPSIjMWQyYjQ0Ii8+Cjwvc3ZnPg==",
+      "author": "bradywatkinson",
+      "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-warp-dev-subscription#readme",
+      "repository": {
+        "url": "https://github.com/bathyal-tech/dsh-plugins",
+        "directory": "plugins/dsh-warp-dev-subscription"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "warp",
+          "warp.dev",
+          "usage",
+          "quota",
+          "llm-provider"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798778609,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/bathyal-tech/dsh-plugins",
+            "commit": "35bc0d1cf710281421e368cfb8dfd97f72f767bf",
+            "path": "plugins/dsh-warp-dev-subscription"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.2"
+          }
+        }
+      ]
+    }
+  ]
 }
