@@ -118,6 +118,39 @@
           }
         }
       ]
+    },
+    {
+      "name": "dsh-worktree-panel",
+      "title": {
+        "en": "Worktree panel",
+        "zh": "Worktree 面板"
+      },
+      "description": {
+        "en": "Groups the sidebar's workspaces as project → git worktree → sessions, highlights the worktree holding the current session, and marks worktree-backed session rows. Read-only: worktree management belongs to DSH's built-in Change requests & worktrees plugin.",
+        "zh": "将侧边栏工作区按 项目 → git worktree → 会话 分组，高亮当前会话所在的 worktree，并为 worktree 中的会话行添加标记。只读展示：worktree 管理由 DSH 内置的 Change requests & worktrees 插件负责。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB4PSI2IiB5PSI2IiB3aWR0aD0iNTIiIGhlaWdodD0iNTIiIHJ4PSIxNCIgZmlsbD0iIzEwMjMxYiIvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzRmZDE4YiIgc3Ryb2tlLXdpZHRoPSIzLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjIgMTZ2MzIiLz4KICAgIDxwYXRoIGQ9Ik0yMiAyNmMwIDggMjAgNCAyMCAxNHY4Ii8+CiAgPC9nPgogIDxjaXJjbGUgY3g9IjIyIiBjeT0iMTYiIHI9IjQuNSIgZmlsbD0iIzEwMjMxYiIgc3Ryb2tlPSIjNGZkMThiIiBzdHJva2Utd2lkdGg9IjMiLz4KICA8Y2lyY2xlIGN4PSIyMiIgY3k9IjQ4IiByPSI0LjUiIGZpbGw9IiMxMDIzMWIiIHN0cm9rZT0iIzRmZDE4YiIgc3Ryb2tlLXdpZHRoPSIzIi8+CiAgPGNpcmNsZSBjeD0iNDIiIGN5PSI0OCIgcj0iNC41IiBmaWxsPSIjMTAyMzFiIiBzdHJva2U9IiNhN2YwYzgiIHN0cm9rZS13aWR0aD0iMyIvPgo8L3N2Zz4K",
+      "author": "dsh-worktree-panel contributors",
+      "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-worktree-panel#readme",
+      "repository": {
+        "url": "https://github.com/bathyal-tech/dsh-plugins",
+        "directory": "plugins/dsh-worktree-panel"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798783898,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/bathyal-tech/dsh-plugins",
+            "commit": "acc11176b9af411f3ac6472922863ee212dc049b",
+            "path": "plugins/dsh-worktree-panel"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.2 <0.5.0"
+          }
+        }
+      ]
     }
   ]
 }
