@@ -12,8 +12,9 @@ import { React, jsxRuntime, loadLoaderSource } from "./runtime.mjs"
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
-// Like the build, use an installed DSH bundle rather than reimplementing its
-// loader in the test. An explicit path allows checking a different host version.
+// Use the real DSH loader (the pinned @deepseek-ai/dsh-client-modules
+// devDependency) rather than reimplementing it in the test. An explicit
+// DSH_CLIENT_MODULES_BUNDLE path allows checking a different host version.
 let loaderRegistration
 new Function("window", loadLoaderSource())({
   __ModuleLoader__: { load: (registration) => { loaderRegistration = registration } },
@@ -98,12 +99,17 @@ async function coldImport(external) {
       id, url: id, rev: "test",
       ...(id === packageJson.name ? { ...packageJson.dsh.client, external } : {}),
     })),
-    // 0.2.x loader wire format: every entry is named by one delivery batch.
+    // Loader wire format (0.2+): every entry is named by one delivery batch.
     batches: [{ phase: "application", url: "test-batch", rev: "test", entries: entryIds }],
   })
   const loader = new ClientModuleSystem({
     manifest,
-    staticModules: { react: React, "react/jsx-runtime": jsxRuntime },
+    // 0.4 loader: shell-delivered modules are registrations (id + factory),
+    // registered without evaluation; react is seeded this way by the page.
+    staticModules: [
+      { id: "react", factory: () => React },
+      { id: "react/jsx-runtime", factory: () => jsxRuntime },
+    ],
     bootstrapModule: { id: loaderRegistration.id, exports: loaderExports },
     registrationTarget: { mode: "queue", pendingQueue: [] },
     loadBundle: async (id) => {

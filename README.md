@@ -10,6 +10,16 @@ Each directory under `plugins/` is an independent dsh package.
 | [Warp Subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage and an optional Oz provider |
 | [Worktree Panel](plugins/dsh-worktree-panel) | Git worktree management in the desktop sidebar |
 
+## Install
+
+In DeepSeek Harness, turn on **Plugins → Experimental plugins → Custom plugin indexes**, then open **Discover → Add index source** and enter:
+
+```
+https://github.com/bathyal-tech/dsh-plugins
+```
+
+Every released plugin appears with its versions; each installs from the git commit its release tag pins. While the repository is private, DSH needs git credentials that can read it.
+
 ## Install from this checkout
 
 From the repository root, link the plugin directory to your dsh profile. For example, to install the Nexus panel:
@@ -26,3 +36,7 @@ dsh plugin --profile desktop add "link:$PWD/plugins/dsh-diffs"
 ```
 
 The link uses the local checkout. Keep it at the same path while the profile uses it. Each plugin's README covers its settings and development commands.
+
+## Releasing
+
+See [Release in AGENTS.md](AGENTS.md#release): `node tools/release.mjs <plugin> <patch|minor|major> -m "notes"`, then `git push --follow-tags origin main`.

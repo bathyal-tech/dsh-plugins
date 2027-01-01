@@ -43,20 +43,13 @@ The same `GET /api/dsh-fireworks-nexus-provider/usage` route serves the pill, th
 
 ## Install
 
-```sh
-# In a DSH profile (or via the Plugins page):
-pnpm add dsh-fireworks-nexus-provider
-```
-
-Or in the DSH Web GUI: **Plugins → Install**, spec `dsh-fireworks-nexus-provider`. Then reload; open **Settings → Nexus Usage**.
+In the DSH Web GUI, open **Plugins → Discover → Add index source** and enter `https://github.com/bathyal-tech/dsh-plugins`, then install **Nexus usage**. Open **Settings → Nexus Usage**.
 
 From a clone of `bathyal-tech/dsh-plugins`, run this command at the repository root to install the current source:
 
 ```sh
 dsh plugin --profile desktop add "link:$PWD/plugins/dsh-fireworks-nexus-provider"
 ```
-
-The format-1 Discover index lives in [market/index.json](market/index.json). Historical versions retain their original source commits.
 
 - macOS only for the keychain read (the Nexus desktop app must be signed in once); the account itself is discovered from the gateway (`verifyApiKey` + `accounts/{id}`), not from disk.
 - One gateway read per minute (cached; identity discovery is cached per key); each of identity/plan/seat fails independently, like the app.

@@ -60,7 +60,7 @@ dsh plugin --profile web add link:/path/to/dsh-plugins/plugins/dsh-worktree-pane
 ## 兼容性
 
 - 已适配并测试 **DSH Desktop 2.0.3 / DeepSeek Harness 0.1.1-rc.2**。
-- DSH peerDependencies 范围：`>=0.1.1-rc.2 <0.2.0`。
+- `engines.dsh`：`>=0.1.1-rc.2 <0.3.0`（尚未移植到 DSH 0.4，发布处于暂停状态，见英文 README 的 Release pipeline）。
 - 通过 `settings.section` 注册独立的 Worktree 设置页。
 - 兼容当前 Host 描述数据源和用户主目录路径缩写。
 
@@ -73,7 +73,7 @@ dsh plugin --profile web add link:/path/to/dsh-plugins/plugins/dsh-worktree-pane
 需要时可以显式指定官方 bundle：
 
 ```sh
-DSH_WORKSPACE_BUNDLE=/到/client.js/的绝对路径 npm run build
+DSH_WORKSPACE_BUNDLE=/到/client.js/的绝对路径 npm run build:local
 ```
 
 ---

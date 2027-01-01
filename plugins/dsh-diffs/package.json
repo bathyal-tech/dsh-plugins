@@ -2,6 +2,14 @@
   "name": "dsh-diffs",
   "version": "0.2.0",
   "description": "Renders the DSH changes-review right-panel tab with @pierre/diffs: file tabs, syntax-highlighted split hunks, and light/dark theming.",
+  "author": "bradywatkinson",
+  "license": "MIT",
+  "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-diffs#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bathyal-tech/dsh-plugins.git",
+    "directory": "plugins/dsh-diffs"
+  },
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -16,13 +24,23 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
-    "lib",
-    "src",
+    "lib/index.js",
+    "lib/client.js",
     "cordis.patch.yml",
     "icon.svg",
-    "locale",
-    "README.md"
+    "locale/*.json",
+    "README.md",
+    "LICENSE"
   ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "test": "node test/client-smoke.mjs && node test/host.mjs && node test/locale.mjs"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.4.0-rc.2"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -40,21 +58,10 @@
       ]
     }
   },
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "watch": "node scripts/build.mjs --watch"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.0"
-  },
   "devDependencies": {
     "@pierre/diffs": "^1.6.4",
     "@pierre/trees": "1.0.0-beta.6",
     "esbuild": "^0.25.0",
     "react": "18.3.1"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "license": "MIT"
+  }
 }

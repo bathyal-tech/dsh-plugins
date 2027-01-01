@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Bathyal DSH plugins",
+    "zh": "Bathyal DSH 插件"
+  },
+  "description": {
+    "en": "DeepSeek Harness plugins from bathyal-tech/dsh-plugins, installed from git tags pinned to their release commits.",
+    "zh": "来自 bathyal-tech/dsh-plugins 的 DeepSeek Harness 插件，从固定到发布提交的 git 标签安装。"
+  },
+  "plugins": []
+}

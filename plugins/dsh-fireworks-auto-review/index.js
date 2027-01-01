@@ -812,4 +812,17 @@ function apply(ctx, config) {
 	}, "fireworks-auto-review lifecycle");
 }
 //#endregion
-export { apply, inject, name };
+/** Pure helpers exposed for the hermetic tests under test/; no runtime role. */
+const __testing = deepFreeze({
+	BACKENDS,
+	DEFAULT_THRESHOLD,
+	REVIEW_QUESTIONS,
+	RISK_LEVELS,
+	resolveConfig,
+	decideFromAnswers,
+	systemOneDecision,
+	denied,
+	askUser,
+	failed
+});
+export { __testing, apply, inject, name };

@@ -1,16 +1,16 @@
 # AGENTS.md
 
-A monorepo of independent DeepSeek Harness (DSH) plugins. Each directory under `plugins/` is its own npm package, installed separately into a dsh profile via `dsh plugin --profile <name> add "link:$PWD/plugins/<pkg>"`. There is no root `package.json` and no shared `node_modules`; run npm commands from inside the plugin directory you are changing.
+A monorepo of independent DeepSeek Harness (DSH) plugins. Each directory under `plugins/` is its own npm package, installed separately into a dsh profile via `dsh plugin --profile <name> add "link:$PWD/plugins/<pkg>"`. There is no root `package.json` and no shared `node_modules`; run npm commands from inside the plugin directory you are changing. Repo-wide release tooling lives in [tools/](tools) (its own package; `npm ci` there once).
 
 ## Plugins
 
 | Plugin | Purpose | Notes |
 | --- | --- | --- |
-| [dsh-diffs](plugins/dsh-diffs) | Side-by-side diffs in the changes-review panel | Builds `lib/` with esbuild (`npm run build`) |
-| [dsh-fireworks-auto-review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset | Hand-written host/client files, no build step |
-| [dsh-fireworks-nexus-provider](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan/usage dashboard | Has its own [AGENTS.md](plugins/dsh-fireworks-nexus-provider/AGENTS.md) and market-index release script |
+| [dsh-diffs](plugins/dsh-diffs) | Side-by-side diffs in the changes-review panel | Builds `lib/client.js` with esbuild (`npm run build`); the bundle is committed |
+| [dsh-fireworks-auto-review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset | Hand-written host/client files, no build step. **Release hold** until the `@local/` name is replaced |
+| [dsh-fireworks-nexus-provider](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan/usage dashboard | Has its own [AGENTS.md](plugins/dsh-fireworks-nexus-provider/AGENTS.md) |
 | [dsh-warp-dev-subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage + optional Oz provider | Has its own [AGENTS.md](plugins/dsh-warp-dev-subscription/AGENTS.md) |
-| [dsh-worktree-panel](plugins/dsh-worktree-panel) | Git worktree management in the desktop sidebar | Has CI and release GitHub workflows |
+| [dsh-worktree-panel](plugins/dsh-worktree-panel) | Git worktree management in the desktop sidebar | Builds `lib/client.js` from a pinned upstream. **Release hold** until ported to DSH 0.4 |
 
 A plugin's README carries the product contract, settings, and screenshots; a nested `AGENTS.md`, when present, carries that plugin's standing orders and takes precedence for work inside it.
 
@@ -22,6 +22,8 @@ Nearly every plugin follows the same two-half shape. Use it for new code and new
 - `lib/client.js` (or `client.js`) — client half: browser ESM loaded by `window.__ModuleLoader__`. Renders into UI slots (settings section, sidebar, composer dock). Top-level imports are limited to `react`, `react/jsx-runtime`, and the `@deepseek-ai/dsh-client-*` modules listed under `dsh.client.inject` in `package.json`.
 - `cordis.patch.yml` — the bundle row that mounts the plugin.
 - `locale/*.json` — user-facing strings; don't hardcode them in the client.
+- `package.json` — must pass `node tools/check.mjs --static` (see [Release](#release)).
+- `LICENSE`, `icon.svg`, and `locale/en.json` with `meta.title`/`meta.description` — the Plugins page and market index read them.
 - `test/` — plain `node:assert/strict` scripts, no test framework, wired into the `test` script in `package.json`.
 - `scripts/` — build/release/inspection helpers, plain `.mjs`, node-only.
 
@@ -49,10 +51,23 @@ Requires Node 22+ (`engines` is `^22.19.0 || >=24.0.0`).
 
 ## Release
 
-The target standard, already implemented for `dsh-worktree-panel` and the nexus market index:
+One workflow for every plugin. Users install from the git-based market index: in DSH, **Plugins → Discover → Add index source** → `https://github.com/bathyal-tech/dsh-plugins`, which reads [index.json](index.json) from `main`. Nothing is published to npm.
 
-- A release is an annotated git tag `<plugin-name>-v<MAJOR.MINOR.PATCH>`, and the tag's commit contains the matching `version` bump in that plugin's `package.json`.
-- CI runs build + tests on push/PR, scoped to `plugins/<name>/**` paths; the release workflow verifies tag ↔ `package.json` version, builds, tests, `npm pack`s, and creates a GitHub release using the annotated tag message as notes.
-- Release scripts never push; `git push --follow-tags` publishes.
+- **A release is an annotated tag `<package-name>@X.Y.Z`** (the format DSH's market generator recognizes) on a commit whose `plugins/*/package.json` with that name declares `X.Y.Z`. The tag message is the release notes.
+- **[tools/check.mjs](tools/check.mjs) is the gate**, identical locally, in CI, and at release: static conformance rules ([tools/lib/conformance.mjs](tools/lib/conformance.mjs): public name, `repository`/`homepage`/`author`/`license`, `engines.dsh` accepting the DSH baseline and no `@deepseek-ai/dsh*` peers, icon/locale/`./package.json` exports, `test` script, no install scripts), every export committed to git (DSH installs the tagged commit, not a tarball), `npm ci`, `npm run build` must leave the tree clean (committed builds are reproducible), `npm test`, and `npm pack --dry-run` file-list rules (everything DSH loads is shipped; no `src/`, `test/`, `scripts/`, `AGENTS.md`).
+- **[index.json](index.json) is generated, never hand-edited**: [tools/market.mjs](tools/market.mjs) rebuilds it from the tags (metadata from each plugin's newest tag, versions pinned to tag commits, `engines.dsh` copied from each tagged `package.json`) and validates it with DSH's own `@deepseek-ai/dsh-plugin-market-index`. CI fails when it is stale.
+- **`"dshPlugins": { "hold": "<reason>" }`** in a plugin's `package.json` keeps it in CI but makes the release tooling refuse it (and relaxes the name/engines rules while it is held). Remove the hold once the reason is fixed.
+- **Release scripts never push**; `git push --follow-tags origin main` publishes. The tag push runs [.github/workflows/release.yml](.github/workflows/release.yml): verify the tag, re-run the check, pack, and create a GitHub release with the tarball and tag notes.
+- **Never move or delete a pushed release tag** — the index pins its commit.
 
-Until every plugin is on this standard, check the plugin's own `AGENTS.md`/`scripts/` for its current release flow (e.g. the nexus panel's market-index script) rather than assuming.
+To release (from the repo root, clean tree, on `main`):
+
+```sh
+(cd tools && npm ci)                                     # once
+node tools/check.mjs <plugin>                           # optional preview of the gate
+node tools/release.mjs <plugin> minor -m "What changed and why" --dry-run
+node tools/release.mjs <plugin> minor -m "What changed and why"
+git push --follow-tags origin main
+```
+
+`release.mjs` takes `patch|minor|major|X.Y.Z` (or nothing, to tag the version already in `package.json`), commits the bump as `<name>: release X.Y.Z`, tags it, then commits the regenerated index as `market index: <name>@X.Y.Z`. To raise the DSH baseline, change `DSH_BASELINE` in [tools/lib/repo.mjs](tools/lib/repo.mjs) and every plugin's `engines.dsh` together.

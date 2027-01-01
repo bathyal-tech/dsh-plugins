@@ -1,26 +1,41 @@
 {
   "name": "@local/fireworks-auto-review",
-  "description": "Per-tool authorization review for the Auto permission preset, powered by Fireworks System One calibrated probabilities (Muse Glimmer recipe)",
   "version": "1.2.0",
-  "private": true,
+  "description": "Per-tool authorization review for the Auto permission preset, powered by Fireworks System One calibrated probabilities (Muse Glimmer recipe)",
+  "author": "bradywatkinson",
+  "license": "MIT",
+  "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-fireworks-auto-review#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bathyal-tech/dsh-plugins.git",
+    "directory": "plugins/dsh-fireworks-auto-review"
+  },
   "type": "module",
-  "icon": "./icon.svg",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "locale/*.json",
     "icon.svg",
-    "README.md"
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
-  "license": "MIT",
+  "scripts": {
+    "test": "node test/host-decision.mjs && node test/client-smoke.mjs && node test/locale.mjs"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.4.0-rc.2"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -37,5 +52,8 @@
         "react/jsx-runtime"
       ]
     }
+  },
+  "dshPlugins": {
+    "hold": "placeholder @local/ package name; rename (with its bundle row and module id) before the first release"
   }
 }
