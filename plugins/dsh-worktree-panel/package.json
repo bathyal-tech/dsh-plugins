@@ -1,7 +1,7 @@
 {
   "name": "dsh-worktree-panel",
-  "version": "0.1.6",
-  "description": "Worktree + git branch management panel for the DSH Web GUI: orca-style project -> worktree -> sessions tree in the sidebar, with branch/worktree create, open and cleanup backed by real git worktrees and the DSH workspace registry.",
+  "version": "0.2.0",
+  "description": "Read-only project -> worktree -> session tree for the DSH sidebar, with current-worktree indication backed by the built-in Change requests & worktrees plugin.",
   "author": "dsh-worktree-panel contributors",
   "license": "MIT",
   "homepage": "https://github.com/bathyal-tech/dsh-plugins/tree/main/plugins/dsh-worktree-panel#readme",
@@ -42,7 +42,7 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.1.1-rc.2 <0.3.0"
+    "dsh": ">=0.4.0-rc.2 <0.5.0"
   },
   "dsh": {
     "bundle": {
@@ -50,17 +50,26 @@
     },
     "client": {
       "inject": [
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-shortcuts",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-settings-general"
+        "@deepseek-ai/dsh-client-ui-worktree"
       ],
       "external": [
         "@deepseek-ai/cordis",
         "@deepseek-ai/dsh-client-store",
-        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-primitives/client",
         "react",
         "react/jsx-runtime"
       ],
@@ -69,10 +78,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-client-modules": "0.4.0-rc.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
-  },
-  "dshPlugins": {
-    "hold": "lib/client.js patches @deepseek-ai/dsh-client-ui-workspace 0.2.x; DSH 0.4 needs a rewrite of the lib/build.mjs patches"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
