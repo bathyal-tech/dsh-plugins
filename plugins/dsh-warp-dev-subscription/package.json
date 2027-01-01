@@ -1,6 +1,6 @@
 {
   "name": "dsh-warp-dev-subscription",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Warp (warp.dev) subscription support for DeepSeek Harness: reads Warp plan and credit usage from the same GraphQL API the Warp app uses, and bridges Warp Agent (Oz) runs in as a selectable DSH model provider.",
   "keywords": [
     "dsh",
