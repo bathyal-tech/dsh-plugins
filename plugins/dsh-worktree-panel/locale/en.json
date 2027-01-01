@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worktree panel",
+    "description": "Groups the sidebar's workspaces as project → git worktree → sessions, and adds creating a branch with its worktree, opening it as a workspace, and cleaning it up. Replaces the built-in workspace list while enabled. Supports DSH 0.1–0.2 only."
+  }
+}

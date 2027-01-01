@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Nexus usage",
+    "description": "Shows your Fireworks Nexus plan, monthly and 5-hour session usage, reset times, and spend by model under Settings → Nexus Usage, plus a usage pill above the composer. Reads the Fireworks API key that the Nexus desktop app stores in the macOS keychain; the key never leaves the DSH host."
+  }
+}

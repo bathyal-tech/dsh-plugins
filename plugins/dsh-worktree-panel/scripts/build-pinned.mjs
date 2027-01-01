@@ -1,6 +1,7 @@
 // Build lib/client.js from the pinned npm upstream (scripts/upstream.json).
 // This is the canonical build: CI runs the same thing, so a committed
-// lib/client.js must be byte-identical to `npm run build:pinned`.
+// lib/client.js must be byte-identical to `npm run build`. The machine-local
+// build that prefers the installed desktop app's copy is `npm run build:local`.
 import { spawnSync } from "node:child_process"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"

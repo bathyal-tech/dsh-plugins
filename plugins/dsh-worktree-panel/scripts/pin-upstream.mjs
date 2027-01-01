@@ -20,7 +20,7 @@ pin.version = newVersion
 writeFileSync(pinPath, JSON.stringify(pin, null, "\t") + "\n")
 console.log(`upstream pin: ${previous} -> ${newVersion}`)
 
-const build = spawnSync("npm", ["run", "--silent", "build:pinned"], { stdio: "inherit" })
+const build = spawnSync("npm", ["run", "--silent", "build"], { stdio: "inherit" })
 if (build.status !== 0) process.exit(build.status ?? 1)
 const test = spawnSync("npm", ["test"], { stdio: "inherit" })
 process.exit(test.status ?? 1)

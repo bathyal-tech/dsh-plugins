@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Nexus 用量",
+    "description": "在 设置 → Nexus Usage 中显示 Fireworks Nexus 套餐、每月与 5 小时会话用量、重置时间以及按模型统计的花费，并在输入框上方显示用量标签。读取 Nexus 桌面应用保存在 macOS 钥匙串中的 Fireworks API 密钥；密钥不会离开 DSH 主机。"
+  }
+}

@@ -12,6 +12,7 @@ A client-only DSH plugin that takes over the changes-review right-panel tab with
 
 - **Edit `src/`, never `lib/`.** After any source change run `npm run build` and commit the regenerated `lib/client.js` together with the source change — `lib/` is what the profile links against.
 - `npm run watch` rebuilds on change for local development.
-- There is no test suite yet; until one exists, verify changes by installing the bundle into a profile and exercising the review panel, not by reasoning alone. New work should add plain `node:assert` tests under `test/` per the repo standard.
+- `npm test` runs after `npm run build` (it smoke-tests the built `lib/client.js`). UI changes still need a check in a real profile's review panel.
+- CI rebuilds and fails if `lib/client.js` differs from the commit: keep `package-lock.json` committed so the esbuild output is reproducible.
 - Keep the client's top-level imports limited to what the bundler provides (`react`, `react/jsx-runtime`, `@pierre/*`); this plugin handles no secrets and must stay that way.
 - Light/dark theming follows the `data-ds-dark-theme` body attribute and the app's code font size — preserve this when touching styles.

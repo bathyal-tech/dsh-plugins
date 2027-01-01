@@ -1,0 +1,80 @@
+name: CI
+
+# One workflow for every plugin: tools/check.mjs is the same gate that
+# tools/release.mjs runs locally, so CI cannot pass what a release would reject.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    name: Tooling, conformance and market index
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.select.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags + history: the index is generated from release tags
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: tools
+
+      - name: Tooling tests
+        run: npm test
+        working-directory: tools
+
+      - name: Static conformance (every plugin)
+        run: node tools/check.mjs --static
+
+      - name: Market index matches the release tags
+        run: node tools/market.mjs --check
+
+      - name: Select changed plugins
+        id: select
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            plugins="$(node tools/check.mjs --list)"
+          else
+            plugins="$(node tools/check.mjs --list --changed-since "$BASE")"
+          fi
+          echo "plugins=$plugins" >> "$GITHUB_OUTPUT"
+          echo "Selected: $plugins"
+
+  plugin:
+    name: ${{ matrix.plugin }}
+    needs: tools
+    if: needs.tools.outputs.plugins != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.tools.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: tools
+
+      - name: Build, reproducibility, test, pack
+        run: node tools/check.mjs "${{ matrix.plugin }}"

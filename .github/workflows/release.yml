@@ -1,0 +1,67 @@
+name: Release
+
+# A release is an annotated tag `<package-name>@X.Y.Z` created by
+# tools/release.mjs and published with `git push --follow-tags`. This
+# workflow re-verifies it from a clean checkout and attaches the packed
+# tarball to a GitHub release whose notes are the tag message. DSH users
+# install from the git-pinned market index (index.json), not from npm.
+on:
+  push:
+    # Any `@` tag reaches the gate; tools/verify-tag.mjs enforces the exact
+    # `<package-name>@X.Y.Z` form and rejects anything else with a clear error.
+    tags: ["**@*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the annotated tag object
+        # actions/checkout can leave a tag ref pointing at the commit; refetch
+        # so the tag message (the release notes) is available.
+        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: tools
+
+      - name: Verify tag ↔ package.json
+        id: tag
+        run: node tools/verify-tag.mjs "$GITHUB_REF_NAME"
+
+      - name: Build, reproducibility, test, pack rules
+        run: node tools/check.mjs "${{ steps.tag.outputs.dir }}"
+
+      - name: Pack release tarball
+        id: pack
+        working-directory: ${{ steps.tag.outputs.path }}
+        run: |
+          tgz="$(npm pack --ignore-scripts --silent)"
+          echo "tarball=${{ steps.tag.outputs.path }}/$tgz" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          git tag -l --format='%(contents)' "$TAG" > notes.md
+          {
+            echo
+            echo "---"
+            echo "Install: Plugins → Discover → add index source \`https://github.com/${GITHUB_REPOSITORY}\`, or"
+            echo "\`dsh plugin add \"git+https://github.com/${GITHUB_REPOSITORY}.git#$(git rev-parse "$TAG^{commit}")&path:/${{ steps.tag.outputs.path }}\"\`"
+          } >> notes.md
+          gh release create "$TAG" "$TARBALL" --title "$TAG" --notes-file notes.md --verify-tag
