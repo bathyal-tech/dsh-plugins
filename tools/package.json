@@ -5,7 +5,7 @@
   "description": "Shared check, market-index and release tooling for every plugin in this repository.",
   "type": "module",
   "scripts": {
-    "test": "node test/tags.mjs && node test/conformance.mjs && node test/market.mjs && node test/plan.mjs"
+    "test": "node test/tags.mjs && node test/conformance.mjs && node test/market.mjs && node test/plan.mjs && node test/dev.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-plugin-market-index": "0.4.0-rc.2",
