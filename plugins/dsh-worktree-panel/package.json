@@ -1,6 +1,6 @@
 {
   "name": "dsh-worktree-panel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Read-only project -> worktree -> session tree for the DSH sidebar, with current-worktree indication backed by the built-in Change requests & worktrees plugin.",
   "author": "dsh-worktree-panel contributors",
   "license": "MIT",
