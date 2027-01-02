@@ -31,7 +31,13 @@ export function gitSpec(commit, pluginPath) {
 }
 
 function sameRepo(location) {
-	const normalize = (value) => value.replace(/^git\+/, "").replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase();
+	// pnpm may save the spec as the github: shorthand instead of git+https:.
+	const normalize = (value) => value
+		.replace(/^git\+/, "")
+		.replace(/^github:/i, "https://github.com/")
+		.replace(/\.git$/i, "")
+		.replace(/\/+$/, "")
+		.toLowerCase();
 	return normalize(location) === normalize(REPO.git);
 }
 
