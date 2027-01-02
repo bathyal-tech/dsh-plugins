@@ -50,10 +50,17 @@ try {
   const ctx = {
     workspaceRegistry: {
       list: () => [
-        { id: "ws-main", path: main, title: "Repo" },
+        { id: "ws-main", defaultEnvironmentId: "env-main", title: "Repo" },
         { id: "ws-linked", path: linked, title: "Legacy linked workspace" },
-        { id: "ws-plain", path: plain, title: "Notes" },
+        { id: "ws-plain", defaultEnvironmentId: "env-plain", title: "Notes" },
       ],
+      environments: {
+        mainDirectory(id) {
+          if (id === "env-main") return main
+          if (id === "env-plain") return plain
+          throw new Error(`unknown environment: ${id}`)
+        },
+      },
     },
   }
   const tree = await buildTree(ctx, runGit)
