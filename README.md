@@ -5,7 +5,6 @@ Each directory under `plugins/` is an independent dsh package.
 | Plugin | Purpose |
 | --- | --- |
 | [Diffs](plugins/dsh-diffs) | Side-by-side diffs in the changes-review panel |
-| [Fireworks Auto Review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset |
 | [Nexus Usage](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan and usage dashboard |
 | [Warp Subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage and an optional Oz provider |
 | [Worktree Panel](plugins/dsh-worktree-panel) | Read-only worktree tree and current-worktree indicator in the sidebar |

@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Fireworks auto review",
-    "description": "Adds an Auto review access mode: before each tool call, a Fireworks System One model scores allow/deny probabilities against what you asked for, runs confident low-risk calls at once, and holds the rest for your approval."
-  }
-}

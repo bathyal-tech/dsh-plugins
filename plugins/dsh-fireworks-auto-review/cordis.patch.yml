@@ -1,7 +1,0 @@
-- insert:
-    - id: fireworks-auto-review
-      name: '@local/fireworks-auto-review'
-      config:
-        backend: openrouter
-        model: parallel/decisions-fast:free
-        confidenceThreshold: 0.8
