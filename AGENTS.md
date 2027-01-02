@@ -7,7 +7,6 @@ A monorepo of independent DeepSeek Harness (DSH) plugins. Each directory under `
 | Plugin | Purpose | Notes |
 | --- | --- | --- |
 | [dsh-diffs](plugins/dsh-diffs) | Side-by-side diffs in the changes-review panel | Builds `lib/client.js` with esbuild (`npm run build`); the bundle is committed |
-| [dsh-fireworks-auto-review](plugins/dsh-fireworks-auto-review) | Per-tool authorization review for the Auto permission preset | Hand-written host/client files, no build step. **Release hold** until the `@local/` name is replaced |
 | [dsh-fireworks-nexus-provider](plugins/dsh-fireworks-nexus-provider) | Fireworks Nexus plan/usage dashboard | Has its own [AGENTS.md](plugins/dsh-fireworks-nexus-provider/AGENTS.md) |
 | [dsh-warp-dev-subscription](plugins/dsh-warp-dev-subscription) | Warp subscription usage + optional Oz provider | Has its own [AGENTS.md](plugins/dsh-warp-dev-subscription/AGENTS.md) |
 | [dsh-worktree-panel](plugins/dsh-worktree-panel) | Read-only worktree tree + current-worktree indicator in the sidebar (management is the built-in worktree plugin's) | Builds `lib/client.js` from a pinned upstream; targets DSH 0.4 |
