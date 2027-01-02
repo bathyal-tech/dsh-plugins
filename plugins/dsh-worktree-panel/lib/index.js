@@ -62,6 +62,17 @@ async function dirtyCount(path, runGit) {
  * path, dirty state, and any legacy workspace registration for the client to
  * fold into the project tree.
  */
+function workspaceDirectory(registry, workspace) {
+  // DSH 0.4 workspaces name a default environment; older registry records
+  // exposed the directory directly. Keep both shapes readable.
+  if (typeof workspace.path === "string") return workspace.path
+  try {
+    return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+  } catch {
+    return null
+  }
+}
+
 async function buildTree(ctx, runGit = git) {
   let workspaces = []
   try {
@@ -70,16 +81,21 @@ async function buildTree(ctx, runGit = git) {
     return { repos: [] }
   }
 
-  const workspaceByPath = new Map()
+  const registered = []
   for (const workspace of workspaces) {
-    if (typeof workspace.path === "string") workspaceByPath.set(await canonical(workspace.path), workspace)
+    const path = workspaceDirectory(ctx.workspaceRegistry, workspace)
+    if (typeof path === "string") registered.push({ workspace, path })
+  }
+  const workspaceByPath = new Map()
+  for (const { workspace, path } of registered) {
+    workspaceByPath.set(await canonical(path), workspace)
   }
 
   const repos = []
   const byRoot = new Map()
-  for (const workspace of workspaces) {
-    if (typeof workspace.path !== "string" || !existsSync(workspace.path)) continue
-    const listed = await runGit(["worktree", "list", "--porcelain"], workspace.path)
+  for (const { workspace, path } of registered) {
+    if (!existsSync(path)) continue
+    const listed = await runGit(["worktree", "list", "--porcelain"], path)
     if (!listed.ok) continue
     const checkouts = parseWorktrees(listed.out)
     const main = checkouts[0]
