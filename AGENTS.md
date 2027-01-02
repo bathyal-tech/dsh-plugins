@@ -49,6 +49,26 @@ Requires Node 22+ (`engines` is `^22.19.0 || >=24.0.0`).
 - **When a third-party API's semantics change, update the plugin's `docs/research-*.md` in the same change** — those files are the API source of truth.
 - **Keep the root README table current**: add a row when adding a plugin, and give the new plugin the same shape as the others (README, `test/` wired to `npm test`, host/client halves, tests hermetic).
 
+## Local dev overrides
+
+The personal `desktop` profile normally installs every released plugin from the GitHub distribution — the commit [index.json](index.json) pins for its latest release. [tools/dev.mjs](tools/dev.mjs) switches one plugin to a development version and back:
+
+```sh
+node tools/dev.mjs status                      # per-plugin source, installed version, enabled state
+node tools/dev.mjs use dsh-diffs               # origin/main, pinned to its current commit
+node tools/dev.mjs use dsh-diffs feat/foo      # any branch, tag or commit on origin
+node tools/dev.mjs use dsh-diffs local         # link this checkout's working tree
+node tools/dev.mjs use dsh-diffs local /path/to/worktree
+node tools/dev.mjs release dsh-diffs           # back to the latest release pin
+node tools/dev.mjs release --all               # every released plugin back to the distribution
+```
+
+- **Branch overrides are commit pins**: `use <plugin> <ref>` resolves the ref on `origin` and installs `git+https://github.com/bathyal-tech/dsh-plugins.git#<commit>&path:/plugins/<dir>`. Re-run it after the branch moves to pick up the new head. A branch that exists only locally links its worktree when one is checked out; otherwise push it or use `local <path>`.
+- **`local` links a working tree**, including uncommitted changes — the checkout you run the tool from, or the path you pass (a plugin directory or a checkout/worktree root).
+- **Installation goes through the Desktop CLI** (`dsh plugin --profile <name> add`), which runs the bundled pnpm under the profile's own write lock. The tool never edits `cordis.patch.yml` and never changes the enabled/disabled selection; `status` shows that state.
+- **Restart DSH after switching** — a package replaced outside Plugin Manager loads on the next start.
+- Branch labels live in `<profile>/.dsh-plugins-dev.json`; the profile's dependency specs remain the source of truth. Held or otherwise unreleased plugins have no distribution target and stay local.
+
 ## Release
 
 One workflow for every plugin. Users install from the git-based market index: in DSH, **Plugins → Discover → Add index source** → `https://github.com/bathyal-tech/dsh-plugins`, which reads [index.json](index.json) from `main`. Nothing is published to npm.
