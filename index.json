@@ -138,6 +138,19 @@
       },
       "versions": [
         {
+          "version": "0.2.1",
+          "publishTimestamp": 1798865963,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/bathyal-tech/dsh-plugins",
+            "commit": "9d1dd2c51829a172b0cecbe4821b922e8493a44e",
+            "path": "plugins/dsh-worktree-panel"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.2 <0.5.0"
+          }
+        },
+        {
           "version": "0.2.0",
           "publishTimestamp": 1798783898,
           "source": {
