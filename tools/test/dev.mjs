@@ -34,6 +34,12 @@ assert.deepEqual(parseGitSpec(target.spec), {
 });
 assert.equal(parseGitSpec(`git+https://github.com/bathyal-tech/dsh-plugins.git#main&path:plugins/dsh-diffs`).commit, null);
 assert.equal(parseGitSpec(`git+https://github.com/other/repo.git#${C2}&path:/plugins/dsh-diffs`).repo, false);
+assert.equal(parseGitSpec(`github:bathyal-tech/dsh-plugins#${C2}&path:/plugins/dsh-diffs`).repo, true, "pnpm's github: shorthand is the same repo");
+assert.equal(
+	specKey(`github:bathyal-tech/dsh-plugins#${C2}&path:/plugins/dsh-diffs`, "/profile"),
+	specKey(target.spec, "/profile"),
+	"github: shorthand and git+https: compare equal",
+);
 assert.equal(parseGitSpec("link:/work/plugins/dsh-diffs"), null);
 assert.equal(parseLocalSpec("link:~/dev/x", "/profile", "/home/me").path, "/home/me/dev/x");
 assert.equal(parseLocalSpec("link:../x", "/profile").path, "/x");
