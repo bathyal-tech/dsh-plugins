@@ -1,7 +1,7 @@
 # dsh-fireworks-nexus-provider
 
 Nexus usage dashboard panel for the [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web GUI.
-It mirrors the **Fireworks Nexus** desktop app's Overview card — plan tier badge, "This month — N% used · Resets <date>", and "N% Current session · Resets at <time>" with pink meters — as a **Nexus Usage** page in the DSH Web GUI, goes beyond it with a **per-model spend breakdown** and an **estimated savings + cache-hit** line (Milestone 2 introspection), and keeps the numbers ambient with a **usage pill below the composer**.
+It mirrors the **Fireworks Nexus** desktop app's Overview card — plan tier badge, "This month — N% used · Resets <date>", and "N% Current session · Resets at <time>" with pink meters — as a **Nexus Usage** page in the DSH Web GUI, includes the website's four-tab **Analytics** surface, goes beyond the Overview with a **per-model spend breakdown** and an **estimated savings + cache-hit** line, and keeps the numbers ambient with a **usage pill below the composer**.
 
 ![What it mirrors: the Nexus Overview usage card](docs/nexus-overview.webp)
 
@@ -19,12 +19,19 @@ The panel reads the same private REST API that [nexus.fireworks.ai](https://nexu
 | `GET /v1/accounts/{account}/nexusUltrafastStatus` | Ultra-fast availability, active boost window, and banked duration |
 | `POST /v1/accounts/{account}/usageCosts:query` | (Milestone 2) per-day, per-model spend — lags the meters with billing attribution |
 | `POST /v1/accounts/{account}/usageSavings:query` | (Milestone 2) live per-day spend, estimated savings + cache-hit rate |
+| `GET /v1/serverless/models?use_cases=coding` | Model aliases + input/output token rates used only for clearly labeled token estimates |
 
 Auth uses the per-machine key the Nexus desktop app minted at sign-in, stored in the **macOS login keychain** (service `FireworksAI`, account `fireworks-api-key`). The key never leaves the host process; the browser only ever sees sanitized percentages. Overrides: `FIREWORKS_NEXUS_KEY` env or the plugin's `apiKey` config; gateway override via `NEXUS_GATEWAY_URL` / `gatewayBase` config.
 
 Note: `nexusPlanUsage` exposes **percentages of your plan limits only** — but the savings endpoint does return dollar spend to a member key (see [docs/milestone-2-schema.md](docs/milestone-2-schema.md)). Per-model spend arrives only through `usageCosts:query`, whose attribution **lags the meters** (`INCOMPLETE`, no rows early in a period): while it's pending, the panel shows an attribution-pending note plus a **live daily-spend trend** read from the savings pipeline, and widens the model query to the last 30 days so prior-period rows display as soon as they're attributed. DSH sessions themselves run through Nexus Auto (`api.fireworks.ai/inference/v1`, model `auto`); Fireworks routes server-side and does not echo the routed model id to the client.
 
 The daily-spend trend renders as a **GitHub-style contribution grid** (Sunday-aligned weeks, month labels, Nexus-pink heat levels, Less→More legend) by default, with branded hover tooltips on each day (`Tue, Nov 3 · $4.25`, "no spend" for gaps); the ▦/☰ picker on the section header switches to a per-day table. The choice is a host-side setting persisted at `~/.dsh/fireworks-nexus-provider.json` (the pre-rename `~/.dsh/nexus-usage-panel.json` is read as a fallback, so an upgrade keeps your choices) and served from `GET/POST /api/dsh-fireworks-nexus-provider/config` (`{"spendStyle": "grid" | "table"}`, anything else falls back to `grid`).
+
+## Analytics
+
+The settings page also carries the Nexus website's **Usage**, **Cost**, **Requests**, and **Tokens** tabs. Usage shows the gateway's billed spend series; Cost shows the same day-by-model spend data. **Tokens are estimates**, derived on the host from billed spend and blended catalog rates (1:1 input/output), with unpriced models disclosed and excluded. The gateway exposes no request counts to a Nexus key, so **Requests states that it is unavailable** instead of drawing zeros. These tabs are not the website's session-authenticated BFF analytics: they use only data the Nexus key can read.
+
+Each available tab shows a UTC day-by-day stacked model chart, a period total, and a model legend, with zero-value days retained on the axis. The toolbar supports 7/14/30-day UTC windows, model filters, Model/Total grouping, refresh, and CSV export; exports contain exactly the filtered rows shown in the chart. Switching tabs and changing these controls reuses the sanitized usage snapshot rather than issuing another gateway read, and each metric reports its own error, estimate, attribution-lag, or empty state without removing the Overview meters or composer pill.
 
 ## The composer pill
 
@@ -65,7 +72,7 @@ Repo layout: `lib/index.js` (host: cordis plugin, serves `/api/dsh-fireworks-nex
 ## Roadmap
 
 - [Plugin issues](https://github.com/bathyal-tech/dsh-plugins/issues)
-- Milestone 2 (#3): per-model/token breakdown via `usageCosts:query` — model rows render as soon as attribution completes; until then the panel shows live spend + savings. Token-level detail is not exposed by any verified endpoint.
+- Milestone 2 (#3): per-model spend via `usageCosts:query` — model rows render as soon as attribution completes; until then the panel shows live spend + savings. Exact token and request counts are not exposed by any verified endpoint; the Tokens tab labels catalog-rate estimates and Requests is unavailable.
 
 ## License
 
